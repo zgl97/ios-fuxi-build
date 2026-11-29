@@ -289,6 +289,11 @@ python3 "$root/tools/reo-ring-quiet.py" "$DEST"
 # empty.  The idle-link ring carries its own SRNG enable bit at 0xd4c;
 # sample base/msb/misc/hp from the RX poll loop and see whether it is set.
 python3 "$root/tools/wbm-idle-regs.py" "$DEST"
+
+# r649: the re-arm only counts if it survives.  Read the REO destination
+# ring registers from the RX poll path and print every change, so one boot
+# shows whether the firmware reprograms or clears them after we set them.
+python3 "$root/tools/reo-reg-watch.py" "$DEST"
 # r641: wcn7850 publishes ring pointers through 40 shadow registers at BAR0
 # 0x8fc + 4 * index, and the firmware is meant to mirror the ones the QMI
 # shadow-v3 list names.  The idle-link ring is full on the host side and its
