@@ -222,6 +222,10 @@ python3 "$root/tools/mgmt-tx-state-diag.py" "$DEST"
 # alignment, vdev state, channel and TLV header are all ruled out, so hand the
 # frame to the DP/TCL path (NATIVE_WIFI encap) whose peer is already in the AST.
 python3 "$root/tools/mgmt-tx-via-dp.py" "$DEST"
+
+# r650: only the first auth attempt uses the DP shortcut, the retries take
+# the firmware's own management path, and we print whether it accepts them.
+python3 "$root/tools/mgmt-wmi-try.py" "$DEST"
 # r608: dp_tx rejects anything that is not data (-EOPNOTSUPP), which is what
 # r607 hit.  Management frames travel as raw 802.11 inside NATIVE_WIFI encap,
 # and the ap peer is already in the AST, so allow them through.
