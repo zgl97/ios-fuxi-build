@@ -300,6 +300,10 @@ python3 "$root/tools/shadow-reg-dump.py" "$DEST"
 # that register ourselves and dump the ring-pointer words around it, so a
 # wrong offset shows up as a sane value living somewhere else.
 python3 "$root/tools/hp-bypass.py" "$DEST"
+# r643: RXDMA took 286 refill buffers and stopped.  Keep the first eight
+# skbs handed to that ring and look at their contents from the receive
+# poll: a real receiver leaves 802.11 headers in them.
+python3 "$root/tools/rx-buf-content.py" "$DEST"
 python3 "$root/tools/refill-state.py" "$DEST"
 # r616: r615 proved replenish() does run (steps 0x1f) yet not one buffer
 # is ever posted, so stash the first call's num_free/req/num_remain and
