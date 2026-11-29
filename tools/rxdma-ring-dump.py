@@ -27,7 +27,7 @@ ANCHOR = "\tnwdiag_reo_mem_dump(ab);\n"
 BLOCK = (
     "\n"
     "\t{\n"
-    "\t\tstatic const u8 dbg_rids[] = { 161, 169, 185, 186, 193 };\n"
+    "\t\tstatic const u8 dbg_rids[] = { 160, 161, 169, 185, 186, 193 };\n"
     "\t\tstruct hal_srng *dbg_rs;\n"
     "\t\tu32 *dbg_rw;\n"
     "\t\tu32 dbg_nz, dbg_words;\n"
@@ -70,6 +70,17 @@ def main() -> None:
         raise SystemExit("usage: rxdma-ring-dump.py <linux tree | ath12k dir>")
     path = ath12k_dir(Path(sys.argv[1])) / "dp_rx.c"
     text = path.read_bytes().decode()
+
+    # r648: ring 160 (the refill ring) joined the census.  A tree patched by the
+    # r636 tool already carries the marker, so refresh the list in place instead
+    # of treating that as done.
+    OLD_RIDS = "static const u8 dbg_rids[] = { 161, 169, 185, 186, 193 };"
+    NEW_RIDS = "static const u8 dbg_rids[] = { 160, 161, 169, 185, 186, 193 };"
+    if OLD_RIDS in text:
+        text = text.replace(OLD_RIDS, NEW_RIDS)
+        path.write_bytes(text.encode())
+        print("ok rxdma-ring-dump: added ring 160 to the census")
+        return
 
     if MARK in text:
         print("ok rxdma-ring-dump: already patched (marker present)")
