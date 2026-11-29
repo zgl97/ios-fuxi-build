@@ -20,7 +20,6 @@ int nwdiag_bufn;
 CAPTURE_ANCHOR = (
     "\t\tath12k_hal_rx_buf_addr_info_set(dp->hal, desc, paddr, cookie,\n"
     "\t\t\t\t\t\tmgr);\n"
-    "\t}\n"
 )
 CAPTURE = """\t\t{
 \t\t\tif (nwdiag_bufn < 8)
@@ -48,6 +47,9 @@ PRINT = """\t{
 
 \t\t\t\tif (!dbg_bsk || !dbg_bsk->data)
 \t\t\t\t\tcontinue;
+\t\t\t\tdma_sync_single_for_cpu(dp->dev,
+\t\t\t\t\t\t\tATH12K_SKB_RXCB(dbg_bsk)->paddr,
+\t\t\t\t\t\t\t64, DMA_FROM_DEVICE);
 \t\t\t\tdbg_bw = (u32 *)dbg_bsk->data;
 \t\t\t\tath12k_info(ab, "NWDIAG bufseen %d d 0x%x 0x%x 0x%x 0x%x\\n",
 \t\t\t\t\t    dbg_bi, dbg_bw[0], dbg_bw[1],
