@@ -295,6 +295,11 @@ python3 "$root/tools/wbm-idle-regs.py" "$DEST"
 # hardware tail never moved; read the bank back and pair each entry with the
 # target register so the two lists can be compared.
 python3 "$root/tools/shadow-reg-dump.py" "$DEST"
+# r642: the shadow bank keeps the host HP (idx 19 == 0xfffe) while the
+# register it names, 0x00a370b8, still reads zero.  Write the value into
+# that register ourselves and dump the ring-pointer words around it, so a
+# wrong offset shows up as a sane value living somewhere else.
+python3 "$root/tools/hp-bypass.py" "$DEST"
 python3 "$root/tools/refill-state.py" "$DEST"
 # r616: r615 proved replenish() does run (steps 0x1f) yet not one buffer
 # is ever posted, so stash the first call's num_free/req/num_remain and
