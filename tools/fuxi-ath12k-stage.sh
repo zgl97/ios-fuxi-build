@@ -371,6 +371,14 @@ python3 "$root/tools/rx-activity-dump.py" "$DEST"
 # destination ring 186.  A dropped frame leaves a copy there; if all five
 # rings are all-zero, nothing was received at all.
 python3 "$root/tools/rxdma-ring-dump.py" "$DEST"
+
+# r637: every ring on the RXDMA side is silent, including the error
+# destination ring, so nothing ever reaches the descriptor engine.  The one
+# place the host has not looked is the UMAC status latches themselves:
+# sweep the global, WBM, REO and TCL low blocks once, after the firmware is
+# up, and print only lines that hold a non-zero word.  A halt or a parity
+# error left by the first few frames shows up there.
+python3 "$root/tools/umac-sweep.py" "$DEST"
 # r592: r590 finally lands WMI_VDEV_START (154 ms, status 0) and adds en0, but
 # the very next request returns as `sheng: rpc op=0 result=-1`; from then on the
 # control socket answers nothing, so 26 wpa restarts each burn eight INFO
