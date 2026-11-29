@@ -284,6 +284,11 @@ python3 "$root/tools/reo-ring-state.py" "$DEST"
 # write pointer moves, plus a heartbeat every 8,192 polls: same stall signal,
 # ~130x less console.
 python3 "$root/tools/reo-ring-quiet.py" "$DEST"
+# r640: WBM never hands REO a link descriptor (the idle-link ring is full,
+# its hardware tail never moved) and every receive ring behind it stays
+# empty.  The idle-link ring carries its own SRNG enable bit at 0xd4c;
+# sample base/msb/misc/hp from the RX poll loop and see whether it is set.
+python3 "$root/tools/wbm-idle-regs.py" "$DEST"
 python3 "$root/tools/refill-state.py" "$DEST"
 # r616: r615 proved replenish() does run (steps 0x1f) yet not one buffer
 # is ever posted, so stash the first call's num_free/req/num_remain and
