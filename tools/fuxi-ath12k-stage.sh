@@ -277,6 +277,13 @@ python3 "$root/tools/rx-init-summary.py" "$DEST"
 #   reo-ring-state -- does FW ever write the REO destination ring (hp moves)
 #   refill-state   -- does FW ever consume the RXDMA buffers (src tp moves)
 python3 "$root/tools/reo-ring-state.py" "$DEST"
+
+# r638: the ring probe printed once per 64 polls while the poll loop ran
+265,984 times in one 420 s window -- 4,161 lines of synchronous port writes.
+The same boot never got its scan started.  Print only when the hardware
+write pointer moves, plus a heartbeat every 8,192 polls: same stall signal,
+~130x less console.
+python3 "$root/tools/reo-ring-quiet.py" "$DEST"
 python3 "$root/tools/refill-state.py" "$DEST"
 # r616: r615 proved replenish() does run (steps 0x1f) yet not one buffer
 # is ever posted, so stash the first call's num_free/req/num_remain and
