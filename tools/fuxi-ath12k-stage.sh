@@ -363,6 +363,9 @@ python3 "$root/tools/wbm-idle-log.py" "$DEST"
 # HP/TP addresses it was told.  If those do not match what the host
 # programmed, the firmware fetches buffers from nowhere and RX stays dead.
 python3 "$root/tools/htt-srng-log.py" "$DEST"
+# r647: every HTT receive-setup step returns a code that only an ath12k_warn
+# would report, and this console loses those.  Print each one.
+python3 "$root/tools/htt-setup-ret.py" "$DEST"
 # r631: REO only delivers a peer's frames if the peer was told which ring to
 # use, and that mapping is written exactly once, in ath12k_dp_peer_setup().
 # Print the routing command, its reo_dest and the reorder queue loop result:
