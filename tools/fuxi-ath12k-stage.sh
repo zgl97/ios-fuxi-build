@@ -358,6 +358,12 @@ python3 "$root/tools/fw-stats-log.py" "$DEST"
 # r634: the firmware counters live in the stats event, so print them there
 # and issue the request from bss_info_changed (station_remove never ran).
 python3 "$root/tools/fw-stats-event-log.py" "$DEST"
+
+# r635: the port disables PCI MSI, so there is no RX interrupt to count.
+# Ask the other question instead: did the endpoint ever write a descriptor
+# into the rings it owns (WBM idle link / release), and did the WBM block
+# latch any non-zero status word.
+python3 "$root/tools/rx-activity-dump.py" "$DEST"
 # r592: r590 finally lands WMI_VDEV_START (154 ms, status 0) and adds en0, but
 # the very next request returns as `sheng: rpc op=0 result=-1`; from then on the
 # control socket answers nothing, so 26 wpa restarts each burn eight INFO
