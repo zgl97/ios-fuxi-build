@@ -364,6 +364,13 @@ python3 "$root/tools/fw-stats-event-log.py" "$DEST"
 # into the rings it owns (WBM idle link / release), and did the WBM block
 # latch any non-zero status word.
 python3 "$root/tools/rx-activity-dump.py" "$DEST"
+
+# r636: the WBM block is alive but nothing ever came back through it, and
+# the REO rings are empty.  Look at the rings only the RXDMA side writes:
+# rx_mac_buf_ring (161/169), the monitor pair (185/193) and the error
+# destination ring 186.  A dropped frame leaves a copy there; if all five
+# rings are all-zero, nothing was received at all.
+python3 "$root/tools/rxdma-ring-dump.py" "$DEST"
 # r592: r590 finally lands WMI_VDEV_START (154 ms, status 0) and adds en0, but
 # the very next request returns as `sheng: rpc op=0 result=-1`; from then on the
 # control socket answers nothing, so 26 wpa restarts each burn eight INFO
