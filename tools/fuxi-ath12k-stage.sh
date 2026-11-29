@@ -279,10 +279,10 @@ python3 "$root/tools/rx-init-summary.py" "$DEST"
 python3 "$root/tools/reo-ring-state.py" "$DEST"
 
 # r638: the ring probe printed once per 64 polls while the poll loop ran
-265,984 times in one 420 s window -- 4,161 lines of synchronous port writes.
-The same boot never got its scan started.  Print only when the hardware
-write pointer moves, plus a heartbeat every 8,192 polls: same stall signal,
-~130x less console.
+# 265,984 times in one 420 s window -- 4,161 lines of synchronous port writes.
+# The same boot never got its scan started.  Print only when the hardware
+# write pointer moves, plus a heartbeat every 8,192 polls: same stall signal,
+# ~130x less console.
 python3 "$root/tools/reo-ring-quiet.py" "$DEST"
 python3 "$root/tools/refill-state.py" "$DEST"
 # r616: r615 proved replenish() does run (steps 0x1f) yet not one buffer
