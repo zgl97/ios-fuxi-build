@@ -320,6 +320,11 @@ python3 "$root/tools/rx-buf-addr-log.py" "$DEST"
 # non-zero words there mean the device DMA'd descriptors and only the head
 # pointer is stuck, all-zero words mean the ring was never enabled.
 python3 "$root/tools/reo-mem-dump.py" "$DEST"
+# r645: the receive buffers are handed over, taken by the device and left
+# empty, while the management path keeps working.  Repeat the whole HTT
+# receive setup now that the firmware is up and see whether the REO rings
+# finally start moving.
+python3 "$root/tools/rx-htt-rearm.py" "$DEST"
 # r620: r619 finds all eight REO dst rings full of zeros, so check the layer
 # below: read back the base/size/ring-id registers the host programmed per
 # ring, and the REO global enable plus destination-ring control registers.
