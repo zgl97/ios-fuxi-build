@@ -378,11 +378,13 @@ static int wl3_step(unsigned step)
   }
   return 0;
  }
- case 3: { /* WLAN_EN high */
+ case 3: { /* WLAN_EN: low first so the chip starts from nothing, then high */
   uintptr_t sw = WL_TLMM + 0x1000u * 82, wsw = WL_TLMM + 0x1000u * 83;
   r[36] = usb_rd(sw, 4); r[37] = usb_rd(wsw, 4);
+  ts_gpio(80, 0, 3, 16, 0);
+  delay(150000);
   ts_gpio(80, 0, 3, 16, 1);
-  delay(50000);
+  delay(60000);
   r[38] = usb_rd(WL_TLMM + 0x1000u * 80, 0); r[39] = usb_rd(WL_TLMM + 0x1000u * 80, 4);
   r[40] = usb_rd(sw, 4); r[41] = usb_rd(wsw, 4);
   return (r[39] & 2) ? 0 : 1;

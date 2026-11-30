@@ -35,8 +35,11 @@ static void wl_sleep(unsigned ms) { delays+=ms*1000; }
 static unsigned expect_votes, corrupt_idx;
 static void delay(unsigned us) { fw_delay(us); }
 static void ts_gpio(unsigned n,unsigned func,unsigned pull,unsigned ma,int out) {
-    assert(n==80 && !func && pull==3 && ma==16 && out==1);
-    assert(nsent==expect_votes && !rh_poisoned && !fw_faults); gpio_high++;
+    /* WLAN_EN is driven low first (the chip must start from nothing) and high
+     * second; the rails vote completes between the two edges. */
+    assert(n==80 && !func && pull==3 && ma==16 && (out==0 || out==1));
+    if(!out) { assert(!gpio_high); return; }
+    assert(nsent==expect_votes && !rh_poisoned && !fw_faults); gpio_high=1;
 }
 ''')
     pre = pre.replace('    assert(base==WL_GCC); return 0;',
