@@ -18,6 +18,14 @@ the firmware acknowledges the command at all.
 import sys
 from pathlib import Path
 
+# r669: this tool splits the auth attempts between the two paths -- first one
+# over DP, the retries over WMI -- and it does that by rewriting the
+# "mg_pdev = ath12k_dp_to_pdev_dp(...)" line that mgmt-tx-via-dp.py installs.
+# That detour is off now: the firmware advertises
+# WMI_TLV_SERVICE_MGMT_TX_HTT = 0, so every attempt belongs on the WMI path and
+# there is no split left to make.
+ENABLED = False
+
 MARK = "NWDIAG mgmt wmi send"
 
 HW_PATH = "wifi7/hw.c"
@@ -61,6 +69,10 @@ def patch(path: Path, old: str, new: str, label: str) -> int:
 
 
 def main(argv):
+    if not ENABLED:
+        print("mgmt-wmi-try: disabled, every auth attempt stays on the WMI path")
+        return 0
+
     dest = Path(argv[1]) if len(argv) > 1 else Path(".")
     root = ath12k_dir(dest)
 

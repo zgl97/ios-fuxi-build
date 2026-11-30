@@ -24,6 +24,14 @@ Runs after mgmt-tx-via-dp.py; idempotent via NWDIAG mgmt frame.
 import sys
 import pathlib
 
+# r669: the probe this tool extends sits in the DP detour that
+# mgmt-tx-via-dp.py used to install.  That detour is off now -- the auth frame
+# goes out over ath12k_mac_mgmt_tx() -> ath12k_wmi_mgmt_send() -- so the anchor
+# is gone and there is nothing here to extend.  Nothing is lost either way:
+# "NWDIAG mac bytes tx" already prints the header of every management frame on
+# both paths.
+ENABLED = False
+
 MARK = "NWDIAG mgmt frame"
 
 ANCHOR = "\t\t\t\tdret = ath12k_wifi7_dp_tx(mg_pdev, arvif, skb,\n"
@@ -38,6 +46,10 @@ PROBE = (
 
 
 def main():
+    if not ENABLED:
+        print("mgmt-auth-hdr-log: disabled, the dp detour it extends is off")
+        return 0
+
     if len(sys.argv) != 2:
         raise SystemExit("usage: mgmt-auth-hdr-log.py <Ath12kWifi-root>")
 
