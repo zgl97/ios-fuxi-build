@@ -1,0 +1,141 @@
+/*
+ * Host harness for wl_vrm() in ../wlan.c.
+ *
+ * The function under test is not copied here: run-wl-vrm-test.py lifts the
+ * exact source text out of wlan.c (working tree, or any git revision) and
+ * substitutes it for @@FUNC@@, so these assertions run on the same bytes that
+ * end up inside bsd/dev/fuxi_wlan.c in the installed kernel.
+ *
+ * The contract (reference WifiProbe-fuxi.cpp powerRails, Linux
+ * rpmh-regulator): one RPMh request per register, mode first, then voltage,
+ * then enable, with a settle delay between consecutive requests.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define MAXC 8
+
+struct call { unsigned t; uint32_t addr; uint32_t data; };
+
+static struct call g_call[MAXC];
+static int g_ncall;
+static unsigned g_delay[MAXC];
+static int g_ndelay;
+static uint32_t g_rc[MAXC];
+static int g_nrc;
+
+/* Mocks standing in for probe.c's helpers. */
+static uint32_t rh_send(unsigned t, uint32_t addr, uint32_t data)
+{
+	if (g_ncall >= MAXC) { printf("FAIL: more than %d requests issued\n", MAXC); exit(9); }
+	g_call[g_ncall].t = t;
+	g_call[g_ncall].addr = addr;
+	g_call[g_ncall].data = data;
+	g_ncall++;
+	return g_ncall <= g_nrc ? g_rc[g_ncall - 1] : 0;
+}
+
+static void delay(unsigned us)
+{
+	if (g_ndelay < MAXC) g_delay[g_ndelay] = us;
+	g_ndelay++;
+}
+
+static void reset(uint32_t r0, uint32_t r1, uint32_t r2)
+{
+	g_ncall = 0;
+	g_ndelay = 0;
+	g_rc[0] = r0;
+	g_rc[1] = r1;
+	g_rc[2] = r2;
+	g_nrc = 3;
+}
+
+/* ---- function under test, lifted verbatim from wlan.c ---- */
+@@FUNC@@
+
+static int g_fail;
+
+#define CHECK(cond, ...)                                        \
+	do {                                                    \
+		if (!(cond)) {                                  \
+			g_fail++;                               \
+			printf("FAIL line %d: ", __LINE__);     \
+			printf(__VA_ARGS__);                    \
+			printf("\n");                           \
+		}                                               \
+	} while (0)
+
+int main(void)
+{
+	const uint32_t A = 0x30080u;
+	uint32_t e;
+
+	/* 1. Happy path: mode(7) -> voltage -> enable(1), two 2 ms settles. */
+	reset(0, 0, 0);
+	CHECK(wl_vrm(A, 1000) == 0, "happy path returned non-zero");
+	CHECK(g_ncall == 3, "happy path issued %d requests, want 3", g_ncall);
+	if (g_ncall == 3) {
+		CHECK(g_call[0].addr == A + 8, "req0 addr 0x%x, want 0x%x (mode)",
+		      g_call[0].addr, A + 8);
+		CHECK(g_call[0].data == 7, "req0 data %u, want 7 (HPM)", g_call[0].data);
+		CHECK(g_call[1].addr == A, "req1 addr 0x%x, want 0x%x (voltage)",
+		      g_call[1].addr, A);
+		CHECK(g_call[1].data == 1000, "req1 data %u, want the 1000 mV ask",
+		      g_call[1].data);
+		CHECK(g_call[2].addr == A + 4, "req2 addr 0x%x, want 0x%x (enable)",
+		      g_call[2].addr, A + 4);
+		CHECK(g_call[2].data == 1, "req2 data %u, want 1 (enable)", g_call[2].data);
+	}
+	CHECK(g_ndelay == 2, "happy path took %d delays, want 2", g_ndelay);
+	if (g_ndelay >= 2) {
+		CHECK(g_delay[0] == 2000 && g_delay[1] == 2000,
+		      "delays %u/%u us, want 2000/2000", g_delay[0], g_delay[1]);
+	}
+
+	/* 2. The voltage request must carry the caller's millivolts unchanged. */
+	reset(0, 0, 0);
+	CHECK(wl_vrm(A, 1860) == 0, "1860 mV path returned non-zero");
+	if (g_ncall == 3) {
+		CHECK(g_call[1].data == 1860, "req1 data %u, want 1860", g_call[1].data);
+	}
+
+	/* 3. mode fails: stop at once, no delay, report the mode stage. */
+	reset(2, 0, 0);
+	e = wl_vrm(A, 1000);
+	CHECK((e & 0xff00u) == 0x0100u, "mode failure reported 0x%x, want 0x01xx", e);
+	CHECK(g_ncall == 1, "mode failure issued %d requests, want 1", g_ncall);
+	CHECK(g_ndelay == 0, "mode failure took %d delays, want 0", g_ndelay);
+
+	/* 4. voltage fails: mode and voltage sent, one delay, voltage stage. */
+	reset(0, 3, 0);
+	e = wl_vrm(A, 1000);
+	CHECK((e & 0xff00u) == 0x0200u, "voltage failure reported 0x%x, want 0x02xx", e);
+	CHECK(g_ncall == 2, "voltage failure issued %d requests, want 2", g_ncall);
+	CHECK(g_ndelay == 1, "voltage failure took %d delays, want 1", g_ndelay);
+
+	/* 5. enable fails: all three sent, two delays, enable stage. */
+	reset(0, 0, 4);
+	e = wl_vrm(A, 1000);
+	CHECK((e & 0xff00u) == 0x0400u, "enable failure reported 0x%x, want 0x04xx", e);
+	CHECK(g_ncall == 3, "enable failure issued %d requests, want 3", g_ncall);
+	CHECK(g_ndelay == 2, "enable failure took %d delays, want 2", g_ndelay);
+
+	/* 6. Rails must not alias: the three registers are distinct. */
+	reset(0, 0, 0);
+	(void)wl_vrm(A, 1000);
+	if (g_ncall == 3) {
+		CHECK(g_call[0].addr != g_call[1].addr &&
+		      g_call[1].addr != g_call[2].addr &&
+		      g_call[0].addr != g_call[2].addr,
+		      "mode/voltage/enable share a register");
+	}
+
+	if (g_fail) {
+		printf("wl_vrm: %d check(s) failed\n", g_fail);
+		return 1;
+	}
+	printf("wl_vrm: all checks passed\n");
+	return 0;
+}

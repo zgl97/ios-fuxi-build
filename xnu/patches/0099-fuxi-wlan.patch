@@ -5884,7 +5884,7 @@
 +#endif /* FUXI */
 --- a/bsd/dev/wlan.c
 +++ b/bsd/dev/wlan.c
-@@ -0,0 +1,551 @@
+@@ -0,0 +1,565 @@
 +/* Lane-wlan (milestone 1): read-only WCN7850 / PCIe0 / BT-UART snapshot on
 + * request 0x5c, value 0x574c ('WL'), index 1. Included from probe.c after
 + * gpu.c (uses probe_safe_rd32). No register writes of any kind.
@@ -6117,13 +6117,22 @@
 +#endif
 +}
 +
-+/* RPMh VRM: +0 voltage (mV), +4 enable. Linux rpmh-regulator sends the
-+ * voltage before the enable. 0 when both commands completed. */
++/* RPMh VRM: +8 mode, +0 voltage (mV), +4 enable. Linux rpmh-regulator and the
++ * reference board (WifiProbe-fuxi.cpp powerRails) send the mode first, then the
++ * voltage, then the enable, one request per register with a settle wait between
++ * them. Mode 7 is HPM: without it the rail keeps whatever low power mode the
++ * boot left it in, which can carry the receiver but not the TX power amplifier.
++ * 0 when all three commands completed; 0x01xx/0x02xx/0x04xx names the stage. */
 +static uint32_t wl_vrm(uint32_t addr, uint32_t mv)
 +{
-+ uint32_t e = rh_send(0, addr, mv);
-+ if (!e) e = rh_send(0, addr + 4, 1) << 8;
-+ return e;
++ uint32_t e = rh_send(0, addr + 8, 7);
++ if (e) return 0x0100u | (e & 0xffu);
++ delay(2000);
++ e = rh_send(0, addr, mv);
++ if (e) return 0x0200u | (e & 0xffu);
++ delay(2000);
++ e = rh_send(0, addr + 4, 1);
++ return e ? (0x0400u | (e & 0xffu)) : 0;
 +}
 +
 +static int wl_poll_clr(uintptr_t base, uint32_t off, uint32_t mask, unsigned us)
@@ -6290,7 +6299,12 @@
 +  static const uint32_t cb[8] = {0x6b038, 0x6b020, 0x6b02c, 0x6b03c, 0x6b01c, 0x1003c, 0x1004c, 0x6b054};
 +  if (!wl_rcg(0x6b074, 0x000)) return 1;           /* aux: XO 19.2 MHz */
 +  if (!wl_rcg(0x6b058, 0x605)) return 2;           /* rchng: GPLL0 even (300 MHz) / 3 */
-+  wl_set(WL_GCC, 0x52008, (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 5));
++  /* The reference votes all seven voices of this register at once
++   * (WifiProbe-fuxi.cpp kVote8Bits = 0x7f). Bit 4 is the PIPE branch, added by
++   * wl3_phy_init once the PHY is out of reset, so it is left out here; bit 6
++   * was never voted before this revision. */
++  wl_set(WL_GCC, 0x52008, (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
++      (1u << 5) | (1u << 6));
 +  wl_set(WL_GCC, 0x52000, (1u << 12) | (1u << 19) | (1u << 22));
 +  wl_set(WL_TCSR, 0x15100, 1);
 +  uint32_t bad = 0;

@@ -22,11 +22,15 @@ PATCH = ROOT / 'xnu/patches/0099-fuxi-wlan.patch'
 
 HUNK = re.compile(r'^@@ -(\d+),(\d+) \+(\d+),(\d+) @@')
 
-# (target inside the kernel tree, source under xnu/fuxi-wlan/)
+# (target inside the kernel tree, source path relative to the repo root).
+# bsd/dev/wlan.c is included by fuxi_wlan.c:383 but is not a standalone file in
+# the tree: it is carried whole from shim/fuxi-probe/wlan.c, which
+# tools/refresh-fuxi-wlan-patch.py copies into this hunk.
 SOURCES = [
-    ('bsd/dev/fuxi_wlan.c', 'fuxi_wlan.c'),
-    ('bsd/dev/fuxi_wlan_board.c', 'fuxi_wlan_board.c'),
-    ('bsd/dev/nw_abi.h', 'nw_abi.h'),
+    ('bsd/dev/fuxi_wlan.c', 'xnu/fuxi-wlan/fuxi_wlan.c'),
+    ('bsd/dev/fuxi_wlan_board.c', 'xnu/fuxi-wlan/fuxi_wlan_board.c'),
+    ('bsd/dev/nw_abi.h', 'xnu/fuxi-wlan/nw_abi.h'),
+    ('bsd/dev/wlan.c', 'shim/fuxi-probe/wlan.c'),
 ]
 
 
@@ -52,7 +56,7 @@ def parse(lines):
 
 
 def main():
-    text = PATCH.read_text()
+    text = PATCH.read_text(encoding='utf-8')
     lines = text.split('\n')
     trailing_newline = text.endswith('\n')
     if trailing_newline:
@@ -98,7 +102,7 @@ def main():
             continue
         _path, header, _old, _new, body = found[0]
         added = [line[1:] for line in body if line.startswith('+')]
-        want = (ROOT / 'xnu/fuxi-wlan' / source).read_text().split('\n')
+        want = (ROOT / source).read_text(encoding='utf-8').split('\n')
         if want and want[-1] == '':
             want.pop()
         if added != want:

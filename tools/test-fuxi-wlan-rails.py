@@ -76,7 +76,7 @@ static void boot(unsigned variant) {
     enabled_present=true; enabled_arg=0; /* isolate regulators from BCMs */
     wl_rails_variant=variant; wl_rails_requested=variant!=0;
     wl_variant_invalid=wl_seq_requested=false; wl_seq_flags=0;
-    gpio_high=0; corrupt_idx=6; expect_votes=variant==1?30:12;
+    gpio_high=0; corrupt_idx=6; expect_votes=variant==1?36:18;
 }
 static void check(unsigned from) {
     const unsigned addr[]={0x40a00,0x44000,0x40400,0x40200,0x40600,0x40500};
@@ -93,28 +93,32 @@ static void check(unsigned from) {
 int main(void) {
     for(unsigned v=0;v<=2;v++) {
         boot(v); fw_run(3); assert(!wl5_report[3] && gpio_high==1);
-        assert(nsent==(v==1?30:12));
-        /* Absent/late preserves all twelve existing M3 regulator commands. */
+        assert(nsent==(v==1?36:18));
+        /* Baseline M3 rail votes now match the reference: per rail mode(7),
+         * then the requested mV, then enable (eighteen commands, not twelve). */
         const unsigned addr[]={0x44000,0x40a00,0x40400,0x40200,0x40500,0x40600};
         const unsigned mv[]={1000,1800,980,952,1350,1900};
-        for(unsigned i=0;i<12;i++)assert(sent[i].addr==addr[i/2]+4*(i%2) &&
-                                       sent[i].data==(i%2?1:mv[i/2]));
+        for(unsigned i=0;i<18;i++) {
+            unsigned reg=i%3;
+            assert(sent[i].addr==addr[i/3]+4*(reg==0?2:(reg==1?0:1)));
+            assert(sent[i].data==(reg==0?7:(reg==1?mv[i/3]:1)));
+        }
         if(v==1) {
-            check(12); assert(strstr(logs,"early before WLAN_EN high complete ON-only"));
+            check(18); assert(strstr(logs,"early before WLAN_EN high complete ON-only"));
             assert(strstr(logs,"addr 0x40208 value 7 completion 0"));
         } else assert(!strstr(logs,"rails variant"));
     }
     /* WLFIX_RAILORDER: mode(7) precedes enable(1), as Linux regulator_do_enable
      * and sheng (WifiProbe.cpp:349-351) both order them. */
     boot(1); wl_fix_bits = WLFIX_RAILORDER; fw_run(3);
-    assert(!wl5_report[3] && gpio_high==1 && nsent==30);
+    assert(!wl5_report[3] && gpio_high==1 && nsent==36);
     {
         const unsigned addr[]={0x40a00,0x44000,0x40400,0x40200,0x40600,0x40500};
         const unsigned mv[]={1800,1000,980,950,1900,1350};
-        for(unsigned i=12;i<30;i++) {
-            struct sent *s=&sent[i]; unsigned reg=(i-12)%3;
-            assert(s->addr==addr[(i-12)/3]+4*reg);
-            assert(s->data==(reg==0?mv[(i-12)/3]:(reg==1?7:1)));
+        for(unsigned i=18;i<36;i++) {
+            struct sent *s=&sent[i]; unsigned reg=(i-18)%3;
+            assert(s->addr==addr[(i-18)/3]+4*reg);
+            assert(s->data==(reg==0?mv[(i-18)/3]:(reg==1?7:1)));
         }
         assert(strstr(logs,"mode-HPM/PWM addr 0x40204 value 7 completion 0"));
         assert(strstr(logs,"enable addr 0x40208 value 1 completion 0"));
@@ -122,11 +126,11 @@ int main(void) {
     wl_fix_bits = 0;
     for(unsigned idx=0;idx<6;idx++) {
         boot(1); corrupt_idx=idx; fw_run(3);
-        assert(wl5_report[3] && !gpio_high && nsent==12 && strstr(logs,"rails skip"));
+        assert(wl5_report[3] && !gpio_high && nsent==18 && strstr(logs,"rails skip"));
     }
     for(unsigned nth=1;nth<=18;nth++) {
-        boot(1); fail_cstat=1; fail_trigger=12+nth; fw_run(3);
-        assert(wl5_report[3] && !gpio_high && nsent==12+nth && rh_poisoned);
+        boot(1); fail_cstat=1; fail_trigger=18+nth; fw_run(3);
+        assert(wl5_report[3] && !gpio_high && nsent==18+nth && rh_poisoned);
         assert(strstr(logs,"completion 0x2"));
         unsigned count=nsent; assert(wl_rails_on(1,"poisoned") && nsent==count);
         /* A failed regulator transaction is never cleared/retried by the hook. */
@@ -134,7 +138,7 @@ int main(void) {
     boot(1); rsc[0x28/4]=0; fw_run(3); assert(!gpio_high && !nsent);
     boot(1); fault_write=RH_TCS_PA+0x38; fw_run(3); assert(!gpio_high && !nsent && fw_faults);
     boot(1); wl_variant_invalid=true; fw_run(3); assert(!gpio_high && !nsent && !nstages);
-    boot(1); fw_run(2); assert(!gpio_high && nsent==12); /* early bisect stop */
+    boot(1); fw_run(2); assert(!gpio_high && nsent==18); /* early bisect stop */
     puts("Rails normal-path production M3/TCS ordering, baseline, mode, mismatch, faults and quarantine passed");
     return 0;
 }
