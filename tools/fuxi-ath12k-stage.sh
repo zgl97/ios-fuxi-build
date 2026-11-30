@@ -308,6 +308,13 @@ python3 "$root/tools/wbm-idle-regs.py" "$DEST"
 # the firmware ever consumed the descriptor we handed it.
 python3 "$root/tools/tcl-ring-log.py" "$DEST"
 
+# r654: keep the first 32 bytes of every firmware diagnostics payload plus a
+# printable rendering of the first 100 bytes.  ath12k_wmi_diag_event() only
+# calls a tracepoint that does not exist in this port, so the firmware has
+# been shouting into a void: WMI_DIAG_EVENTID (0x1d011), WMI_DEBUG_MESG
+(0x1d003) and WMI_DEBUG_PRINT (0x1d005) are all dropped.
+python3 "$root/tools/diag-event-dump.py" "$DEST"
+
 # r649: the re-arm only counts if it survives.  Read the REO destination
 # ring registers from the RX poll path and print every change, so one boot
 # shows whether the firmware reprograms or clears them after we set them.
