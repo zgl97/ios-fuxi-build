@@ -315,6 +315,11 @@ python3 "$root/tools/tcl-ring-log.py" "$DEST"
 # (0x1d003) and WMI_DEBUG_PRINT (0x1d005) are all dropped.
 python3 "$root/tools/diag-event-dump.py" "$DEST"
 
+# r655: the diag blob is a ~1.4 KB binary container, and r654 stopped after
+# the first 100 bytes and 24 events.  Walk the whole payload and print every
+# printable run of four or more characters, for up to 96 events.
+python3 "$root/tools/diag-text-runs.py" "$DEST"
+
 # r649: the re-arm only counts if it survives.  Read the REO destination
 # ring registers from the RX poll path and print every change, so one boot
 # shows whether the firmware reprograms or clears them after we set them.
