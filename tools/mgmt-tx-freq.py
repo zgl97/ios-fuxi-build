@@ -24,6 +24,22 @@ only rewrites the channel field.
 import pathlib
 import sys
 
+# r668: upstream leaves chanfreq at 0 for an on-channel management frame --
+# ath12k_wmi_mgmt_get_freq() returns 0 unless the frame is a RoC off-channel one
+# -- and the firmware then takes the channel from the vdev itself.  r605 moved
+# that to the bound chandef because the early-start path could leave the vdev
+# on a different channel than the supplicant picked, but r665 shows
+# "vdev_start cmd vdev 0 ... mhz 2417" with the BSS on 2417 as well, so the
+# mismatch this tool was written for is not present.  r662 then shows the
+# command going out with "freq 2417" and never producing a completion, which is
+# what an explicit frequency on an already on-channel vdev buys us.  Put the
+# field back to the upstream value and let the firmware decide.
+ENABLED = False
+
+if not ENABLED:
+    print("mgmt-tx-freq: disabled, chanfreq stays at the upstream value")
+    sys.exit(0)
+
 root = pathlib.Path(sys.argv[1])
 wmi = root / "deps/linux/drivers/net/wireless/ath/ath12k/wmi.c"
 

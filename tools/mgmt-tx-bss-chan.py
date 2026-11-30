@@ -22,6 +22,16 @@ this one replaces the whole `cmd->chanfreq` assignment that r605 left in place.
 import pathlib
 import sys
 
+# r668: this tool replaces the chanfreq branch mgmt-tx-freq.py installs, and
+# that tool now stays off, so there is nothing here to rewrite.  See the note
+# in mgmt-tx-freq.py: the firmware expects chanfreq 0 for an on-channel frame
+# and infers the channel from the vdev, which r665 shows is already on 2417.
+ENABLED = False
+
+if not ENABLED:
+    print("mgmt-tx-bss-chan: disabled, chanfreq stays at the upstream value")
+    sys.exit(0)
+
 root = pathlib.Path(sys.argv[1])
 wmi = root / "deps/linux/drivers/net/wireless/ath/ath12k/wmi.c"
 
