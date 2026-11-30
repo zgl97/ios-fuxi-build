@@ -324,6 +324,14 @@ python3 "$root/tools/tcl-desc-dump.py" "$DEST"
 # engine: a zero tx mask drops frames silently while RX keeps working.
 python3 "$root/tools/chainmask-probe.py" "$DEST"
 
+# r666: wcn7850 hw2.0 declares .idle_ps = true, so mac_start() hands the
+# firmware WMI_PDEV_PARAM_IDLE_PS_CONFIG = 1 and nothing in this port ever
+# votes the link back awake.  A firmware in IMPS still answers the DTIM listen
+# window -- RX works -- but it does not pull frames out of TCL, does not
+# complete WMI management transmits and never sends WMI_SCAN_EVENT_COMPLETED,
+# which is the exact three-way shape of the r662-r665 logs.  Send 0 instead.
+python3 "$root/tools/no-idle-ps.py" "$DEST"
+
 # r654: keep the first 32 bytes of every firmware diagnostics payload plus a
 # printable rendering of the first 100 bytes.  ath12k_wmi_diag_event() only
 # calls a tracepoint that does not exist in this port, so the firmware has
