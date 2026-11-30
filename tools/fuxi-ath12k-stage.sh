@@ -320,6 +320,10 @@ python3 "$root/tools/tcl-ring-log.py" "$DEST"
 # r658: the firmware consumed the descriptors, so read what was in them.
 python3 "$root/tools/tcl-desc-dump.py" "$DEST"
 
+# r662: the chain mask is the last host-visible input to the firmware TX
+# engine: a zero tx mask drops frames silently while RX keeps working.
+python3 "$root/tools/chainmask-probe.py" "$DEST"
+
 # r654: keep the first 32 bytes of every firmware diagnostics payload plus a
 # printable rendering of the first 100 bytes.  ath12k_wmi_diag_event() only
 # calls a tracepoint that does not exist in this port, so the firmware has
