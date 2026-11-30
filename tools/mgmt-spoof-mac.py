@@ -17,6 +17,11 @@ not transmit, whatever the address.
 
 Only unicast authentication frames are touched, and only from the second
 attempt on, so the real attempt keeps its normal identity.
+
+r665: the experiment has answered what it could.  From here every attempt must
+carry the station's real identity, otherwise a frame that now does reach the
+datapath path is judged by an address the AP has never seen.  The injection is
+therefore disabled; the code below is kept so the history stays readable.
 """
 
 import pathlib
@@ -52,10 +57,17 @@ BLOCK = """	{
 
 """
 
+ENABLED = False
+
 
 def main() -> int:
     if len(sys.argv) != 2:
         raise SystemExit("usage: mgmt-spoof-mac.py <tree>")
+
+    if not ENABLED:
+        print("mgmt-spoof-mac: disabled, every attempt keeps the station address")
+        return 0
+
     root = pathlib.Path(sys.argv[1])
     mac = None
     for cand in (root / MAC,
