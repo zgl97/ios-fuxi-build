@@ -19,6 +19,17 @@ import pathlib
 
 MARK = "NWDIAG mgmt dp auth ret"
 
+# r667: the firmware's SERVICE_READY bitmap says
+# WMI_TLV_SERVICE_MGMT_TX_HTT = 0 and WMI_TLV_SERVICE_MGMT_TX_WMI = 1, i.e. it
+# never advertised the HTT/datapath path for management frames.  From r607 to
+# r665 every AUTH frame was forced through ath12k_wifi7_dp_tx(), and the
+# firmware answered each one with a WBM release whose source module is
+# HAL_WBM_REL_SRC_MODULE_FW -- it dropped a request it had already declared
+# unsupported, it did not fail to transmit.  The wrapper stays here so the r607
+# history reads in order, but the frame now takes the path the firmware does
+# support: ath12k_mac_mgmt_tx() -> ath12k_wmi_mgmt_send().
+ENABLED = False
+
 ANCHOR = "\t\tret = ath12k_mac_mgmt_tx(ar, skb, is_prb_rsp);\n"
 
 PROBE = (
@@ -49,6 +60,10 @@ PROBE = (
 
 
 def main():
+    if not ENABLED:
+        print("mgmt-tx-via-dp: disabled, auth frames go out over WMI as advertised")
+        return
+
     if len(sys.argv) != 2:
         raise SystemExit("usage: mgmt-tx-via-dp.py <Ath12kWifi-root>")
 
