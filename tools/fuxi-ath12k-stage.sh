@@ -312,7 +312,7 @@ python3 "$root/tools/tcl-ring-log.py" "$DEST"
 # printable rendering of the first 100 bytes.  ath12k_wmi_diag_event() only
 # calls a tracepoint that does not exist in this port, so the firmware has
 # been shouting into a void: WMI_DIAG_EVENTID (0x1d011), WMI_DEBUG_MESG
-(0x1d003) and WMI_DEBUG_PRINT (0x1d005) are all dropped.
+# (0x1d003) and WMI_DEBUG_PRINT (0x1d005) are all dropped.
 python3 "$root/tools/diag-event-dump.py" "$DEST"
 
 # r649: the re-arm only counts if it survives.  Read the REO destination
