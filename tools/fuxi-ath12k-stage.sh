@@ -226,6 +226,11 @@ python3 "$root/tools/mgmt-tx-via-dp.py" "$DEST"
 # r650: only the first auth attempt uses the DP shortcut, the retries take
 # the firmware's own management path, and we print whether it accepts them.
 python3 "$root/tools/mgmt-wmi-try.py" "$DEST"
+
+# r651: the WMI management path never reports a completion while the DP path
+# puts the same frame on the air; send WMI_VDEV_UP once before the first WMI
+# management frame so the firmware state matches what it expects.
+python3 "$root/tools/vdev-up-early.py" "$DEST"
 # r608: dp_tx rejects anything that is not data (-EOPNOTSUPP), which is what
 # r607 hit.  Management frames travel as raw 802.11 inside NATIVE_WIFI encap,
 # and the ap peer is already in the AST, so allow them through.
