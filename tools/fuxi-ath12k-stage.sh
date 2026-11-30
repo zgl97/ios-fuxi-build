@@ -317,6 +317,8 @@ python3 "$root/tools/wbm-idle-regs.py" "$DEST"
 # r653: the chip logs no transmit completion, so ask the TCL rings whether
 # the firmware ever consumed the descriptor we handed it.
 python3 "$root/tools/tcl-ring-log.py" "$DEST"
+# r658: the firmware consumed the descriptors, so read what was in them.
+python3 "$root/tools/tcl-desc-dump.py" "$DEST"
 
 # r654: keep the first 32 bytes of every firmware diagnostics payload plus a
 # printable rendering of the first 100 bytes.  ath12k_wmi_diag_event() only
