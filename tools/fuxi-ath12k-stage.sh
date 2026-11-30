@@ -236,6 +236,11 @@ python3 "$root/tools/vdev-up-early.py" "$DEST"
 # path answers again, so hand the firmware a 2G limit before the first
 # management frame and print what it says.
 python3 "$root/tools/txpower-force.py" "$DEST"
+
+# r657: the second and later authentication attempts carry a different
+# source address, so the AP log tells us whether the radio transmits at all
+# or only refuses to serve this particular station.
+python3 "$root/tools/mgmt-spoof-mac.py" "$DEST"
 # r652: WCN7850 needs a 128-byte aligned IOVA, the DP path re-aligns the
 # payload (ath12k_dp_tx_align_payload) but ath12k_mac_mgmt_tx_wmi() maps
 # the skb as is. Our auth frames landed 0x24 into a 128-byte slot and the
