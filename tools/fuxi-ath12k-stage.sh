@@ -304,6 +304,9 @@ python3 "$root/tools/reo-ring-quiet.py" "$DEST"
 # empty.  The idle-link ring carries its own SRNG enable bit at 0xd4c;
 # sample base/msb/misc/hp from the RX poll loop and see whether it is set.
 python3 "$root/tools/wbm-idle-regs.py" "$DEST"
+# r653: the chip logs no transmit completion, so ask the TCL rings whether
+# the firmware ever consumed the descriptor we handed it.
+python3 "$root/tools/tcl-ring-log.py" "$DEST"
 
 # r649: the re-arm only counts if it survives.  Read the REO destination
 # ring registers from the RX poll path and print every change, so one boot
