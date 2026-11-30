@@ -27,6 +27,17 @@ import pathlib
 
 MARK = "NWDIAG mac bytes"
 
+# r670: off.  The tx half of this probe rewrites the NWDIAG mgmt frame line
+# inside the auth branch of wifi7/hw.c, and that branch is the datapath
+# detour that mgmt-tx-via-dp.py injected -- with the detour disabled the
+# anchor is gone (count=0), so the script would abort the whole staging run.
+# Nothing is lost: the rx half duplicated what mgmt-rx-hdr-log.py already
+# prints (NWDIAG mgmt rx pdev ... len %u and NWDIAG mgmt rx hdr fc 0x%04x
+# ... len %u), and the byte-wise tx addresses were only needed while the dp
+# path was under test.  Every auth frame now leaves over WMI as the firmware
+# advertises, so there is no dp tx line left to decode.
+ENABLED = False
+
 OLD_AUTH = (
     "\t\t\t\tath12k_info(ar->ab,\n"
     "\t\t\t\t\t    \"NWDIAG mgmt frame fc 0x%04x a1 %pM a2 %pM a3 %pM seq 0x%04x len %u\\n\",\n"
@@ -98,6 +109,11 @@ def patch(path, old, new, tag):
 
 
 def main():
+    if not ENABLED:
+        print("mac-bytes-log: disabled, the dp detour it extends is off "
+              "and mgmt-rx-hdr-log covers the rx side")
+        return
+
     if len(sys.argv) != 2:
         raise SystemExit("usage: mac-bytes-log.py <Ath12kWifi-root>")
 
