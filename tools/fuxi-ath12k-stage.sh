@@ -231,6 +231,11 @@ python3 "$root/tools/mgmt-wmi-try.py" "$DEST"
 # puts the same frame on the air; send WMI_VDEV_UP once before the first WMI
 # management frame so the firmware state matches what it expects.
 python3 "$root/tools/vdev-up-early.py" "$DEST"
+
+# r656: r599 skipped the txpower WMI call because it used to hang.  The WMI
+# path answers again, so hand the firmware a 2G limit before the first
+# management frame and print what it says.
+python3 "$root/tools/txpower-force.py" "$DEST"
 # r652: WCN7850 needs a 128-byte aligned IOVA, the DP path re-aligns the
 # payload (ath12k_dp_tx_align_payload) but ath12k_mac_mgmt_tx_wmi() maps
 # the skb as is. Our auth frames landed 0x24 into a 128-byte slot and the
