@@ -19,10 +19,20 @@
 #   NWDIAG dg n <n> id <id> len <l> w0 <word0> w1 <word1>   one line per event
 #   NWDIAG dgf ...                                          first payload, full
 #   NWDIAG dgsend n <n> ...                                 counter at mgmt tx
+#   NWDIAG dgtotal n <n>                                    uncapped running total
+#   NWDIAG dgpost ...                                       first record after tx
 #
 # Any later NWDIAG dg line with n greater than the dgsend counter is a record
 # the firmware wrote after it took the frame; zero such lines mean the transmit
 # path never reaches a logging point, which is a different kind of answer.
+#
+# r671 measured it and the line cap got in the way: the per-event lines stopped
+# at 400 while the send stamp already read 658/679/679, so "did anything arrive
+# after the frame" could not be answered -- the cap, not the firmware, was the
+# silence.  r672 therefore (a) raises the per-event cap to 1200, (b) prints the
+# total every 256 events with no cap at all, and (c) marks the counter at hand-
+# off (nw_dg_frame_n) and dumps the first record whose number is past it.  That
+# record is the answer to the round's question, in the firmware's own bytes.
 #
 # Cost: one short line per event (capped), instead of eight dump lines, so the
 # burst that r563 found can still stall the CE2 ring if this grows.  The cap and
@@ -40,6 +50,11 @@ GLOBAL = (
     " * path prints this so a later record can be ordered against the frame.\n"
     " */\n"
     "unsigned int nw_dg_n;\n"
+    "/* r672: nw_dg_n at the moment the last management frame was handed to the\n"
+    " * firmware; a later diagnostic record with a bigger n was written after\n"
+    " * it.  0 means no frame has been queued yet.\n"
+    " */\n"
+    "unsigned int nw_dg_frame_n;\n"
     "\n"
 )
 
@@ -47,6 +62,8 @@ EV_ANCHOR = "\tid = le32_get_bits(cmd_hdr->cmd_id, WMI_CMD_HDR_CMD_ID);\n"
 
 EV_PROBE = """\t{
 \t\tstatic unsigned int nw_dg_dumped;
+\t\tstatic unsigned int nw_dg_post_dumped;
+\t\tstatic unsigned int nw_dg_tick;
 \t\tif (id == 0x1d011 || id == 0x1d003 || id == 0x1d005) {
 \t\t\tunsigned int nw_dl = skb->len > sizeof(struct wmi_cmd_hdr) ?
 \t\t\t\tskb->len - sizeof(struct wmi_cmd_hdr) : 0;
@@ -54,7 +71,7 @@ EV_PROBE = """\t{
 \t\t\tunsigned int nw_i;
 
 \t\t\tnw_dg_n++;
-\t\t\tif (nw_dg_n <= 400) {
+\t\t\tif (nw_dg_n <= 1200) {
 \t\t\t\tu32 nw_w0 = 0, nw_w1 = 0;
 
 \t\t\t\tif (nw_dl >= 4)
@@ -66,6 +83,14 @@ EV_PROBE = """\t{
 \t\t\t\tath12k_info(ab,
 \t\t\t\t\t    "NWDIAG dg n %u id 0x%x len %u w0 %08x w1 %08x\\n",
 \t\t\t\t\t    nw_dg_n, id, nw_dl, nw_w0, nw_w1);
+\t\t\t}
+\t\t\t/* The count past the line cap: r671 stopped printing at 400 and
+\t\t\t * could say nothing about the moment after the frame.  This line
+\t\t\t * is not capped, so the total keeps moving whatever the frame did.
+\t\t\t */
+\t\t\tif (nw_dg_n - nw_dg_tick >= 256) {
+\t\t\t\tnw_dg_tick = nw_dg_n;
+\t\t\t\tath12k_info(ab, "NWDIAG dgtotal n %u\\n", nw_dg_n);
 \t\t\t}
 \t\t\tif (!nw_dg_dumped && nw_dl >= 16) {
 \t\t\t\tnw_dg_dumped = 1;
@@ -79,15 +104,30 @@ EV_PROBE = """\t{
 \t\t\t\t\t\t    nw_dp[nw_i + 4], nw_dp[nw_i + 5],
 \t\t\t\t\t\t    nw_dp[nw_i + 6], nw_dp[nw_i + 7]);
 \t\t\t}
-\t\t} else if (nw_dg_n && (nw_dg_n % 64) == 0) {
-\t\t\tath12k_info(ab, "NWDIAG dgtotal n %u\\n", nw_dg_n);
+\t\t\t/* r672: the record written right after the management frame was
+\t\t\t * handed over -- the one line the whole round is for.
+\t\t\t */
+\t\t\tif (nw_dg_frame_n && nw_dg_n > nw_dg_frame_n &&
+\t\t\t    !nw_dg_post_dumped && nw_dl >= 16) {
+\t\t\t\tnw_dg_post_dumped = 1;
+\t\t\t\tath12k_info(ab, "NWDIAG dgpost n %u len %u frame_n %u\\n",
+\t\t\t\t\t    nw_dg_n, nw_dl, nw_dg_frame_n);
+\t\t\t\tfor (nw_i = 0; nw_i + 7 < nw_dl && nw_i < 512; nw_i += 8)
+\t\t\t\t\tath12k_info(ab,
+\t\t\t\t\t\t    "NWDIAG dgpost %u %02x %02x %02x %02x %02x %02x %02x %02x\\n",
+\t\t\t\t\t\t    nw_i, nw_dp[nw_i], nw_dp[nw_i + 1],
+\t\t\t\t\t\t    nw_dp[nw_i + 2], nw_dp[nw_i + 3],
+\t\t\t\t\t\t    nw_dp[nw_i + 4], nw_dp[nw_i + 5],
+\t\t\t\t\t\t    nw_dp[nw_i + 6], nw_dp[nw_i + 7]);
+\t\t\t}
 \t\t}
 \t}
 """
 
 SEND_ANCHOR = "\tret = ath12k_wmi_cmd_send(wmi, skb, WMI_MGMT_TX_SEND_CMDID);\n"
 
-SEND_PROBE = """\tath12k_info(ab, "NWDIAG dgsend n %u vdev %u desc %u freq %u len %u\\n",
+SEND_PROBE = """\tnw_dg_frame_n = nw_dg_n;
+\tath12k_info(ab, "NWDIAG dgsend n %u vdev %u desc %u freq %u len %u\\n",
 \t\t    nw_dg_n, vdev_id, buf_id, le32_to_cpu(cmd->chanfreq),
 \t\t    frame->len);
 """
