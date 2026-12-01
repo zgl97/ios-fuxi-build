@@ -23,8 +23,10 @@
 #   NWDIAG stl n <n> len <bytes>                 one line per event (6 events)
 #   NWDIAG stl t off <o> tag <tag> len <bytes>   one line per TLV
 #
-# Offset is relative to the first TLV, so it lines up with the raw dump from
-# stats-raw-dump.py, which prints the same buffer from offset 0.
+# r674: the wmi_cmd_hdr is already pulled by the time this function runs, so the
+# chain starts at skb->data + 0 -- r673 started at sizeof(struct wmi_cmd_hdr)
+# and walked into the middle of the first TLV.  Offset is relative to the chain
+# start, which lines up with the raw dump from stats-raw-dump.py.
 import sys
 from pathlib import Path
 
@@ -42,9 +44,9 @@ PROBE = """\t{
 \t\tstatic unsigned int nw_stl_n;
 
 \t\tif (nw_stl_n < 6 &&
-\t\t    skb->len > sizeof(struct wmi_cmd_hdr) + 8) {
-\t\t\tunsigned int nw_off = sizeof(struct wmi_cmd_hdr);
-\t\t\tunsigned int nw_left = skb->len - nw_off;
+\t\t    skb->len > 8) {
+\t\t\tunsigned int nw_off = 0;
+\t\t\tunsigned int nw_left = skb->len;
 
 \t\t\tnw_stl_n++;
 \t\t\tath12k_info(ab, "NWDIAG stl n %u len %u\\n", nw_stl_n, nw_left);
@@ -59,7 +61,7 @@ PROBE = """\t{
 
 \t\t\t\tath12k_info(ab,
 \t\t\t\t\t    "NWDIAG stl t off %u tag 0x%x len %u\\n",
-\t\t\t\t\t    nw_off - sizeof(struct wmi_cmd_hdr),
+\t\t\t\t\t    nw_off,
 \t\t\t\t\t    nw_tag, nw_len);
 \t\t\t\tif (!nw_len || nw_off + 4 + nw_len > skb->len)
 \t\t\t\t\tbreak;

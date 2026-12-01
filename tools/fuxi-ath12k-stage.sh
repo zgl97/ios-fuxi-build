@@ -554,6 +554,13 @@ python3 "$root/tools/stats-raw-dump.py" "$DEST"
 python3 "$root/tools/dbglog-cfg.py" "$DEST"
 python3 "$root/tools/stats-tlv-walk.py" "$DEST"
 python3 "$root/tools/dbglog-ascii.py" "$DEST"
+# r674: r673 sent LOG_LEVEL + MOD_ENABLE_BITMAP and the firmware accepted them
+# (ret 0) but no 0x1d003/0x1d005 event ever arrived; the vdev-scoped
+# parameters were never tried.  dbglog-vdev re-sends the full set
+# (0x1, 0x2, 0x3, 0x5) from ath12k_wmi_mgmt_send, where the vdev is up.
+# stats-tlv-walk is corrected to start the chain at skb->data + 0 -- the
+# wmi_cmd_hdr is already pulled, so r673 walked into the first TLV.
+python3 "$root/tools/dbglog-vdev.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
