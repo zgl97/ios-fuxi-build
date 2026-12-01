@@ -561,6 +561,11 @@ python3 "$root/tools/dbglog-ascii.py" "$DEST"
 # stats-tlv-walk is corrected to start the chain at skb->data + 0 -- the
 # wmi_cmd_hdr is already pulled, so r673 walked into the first TLV.
 python3 "$root/tools/dbglog-vdev.py" "$DEST"
+# r675: the chip has never been proven to transmit anything ("frames 0 scans 0",
+# DP TX rings at head 0).  A wildcard probe request injected through the same
+# mgmt queue as auth makes the access point the witness: a probe response in the
+# RX log proves the frame left the antenna, without a monitor card.
+python3 "$root/tools/probe-req-inject.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
