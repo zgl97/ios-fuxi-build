@@ -529,6 +529,31 @@ python3 "$root/tools/mgmt-tx-tlv-len.py" "$DEST"
 # ath12k_wmi_mgmt_send()'s tx_params_valid stays 0 in this round.
 python3 "$root/tools/diag-count-log.py" "$DEST"
 python3 "$root/tools/stats-raw-dump.py" "$DEST"
+
+# r673: the two rounds above ended at the same place -- the host cannot see what
+# the firmware decided about the frame.  Both remaining ways to ask it are
+# driver-side and fit in one round:
+#
+#   dbglog-cfg         -- send WMI_DBGLOG_CFG_CMDID, which ath12k declares
+#                         (wmi.h:585) and never sends, so the firmware has
+#                         never been asked to emit its text log.  ath11k has the
+#                         sender (ath11k/wmi.c:9167); this is the same command
+#                         with LOG_LEVEL 1 and an all-ones module bitmap.
+#   stats-tlv-walk     -- read WMI_UPDATE_STATS_EVENTID as the TLV chain it is
+#                         (tag in bits 31:16, length in 15:0, wmi.h:79-80) and
+#                         print every tag.  r672's first event walks as
+#                         tag 0x46/len 60 then tag 0x11/len 240 holding 60 u32:
+#                         the driver's puller expects a flat layout, which is
+#                         why it reads zeros, not because the counters are gone.
+#   dbglog-ascii       -- 0x1d003 / 0x1d005 fall through the switch at
+#                         wmi.c:9935 with no handler; print their printable runs
+#                         so the answered log is visible whatever its header.
+#
+# dbglog-cfg sends one command the driver never sent; nothing in the transmit
+# path is touched, tx_params_valid stays 0.
+python3 "$root/tools/dbglog-cfg.py" "$DEST"
+python3 "$root/tools/stats-tlv-walk.py" "$DEST"
+python3 "$root/tools/dbglog-ascii.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
