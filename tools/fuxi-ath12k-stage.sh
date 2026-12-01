@@ -566,6 +566,10 @@ python3 "$root/tools/dbglog-vdev.py" "$DEST"
 # mgmt queue as auth makes the access point the witness: a probe response in the
 # RX log proves the frame left the antenna, without a monitor card.
 python3 "$root/tools/probe-req-inject.py" "$DEST"
+# r676: a scan ran in r675 and no probe response appeared, but a passive scan
+# sends no probe request at all.  Print the scan request so "no probe
+# response" can be told apart from "probe was never sent".
+python3 "$root/tools/scan-start-log.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
