@@ -576,6 +576,9 @@ python3 "$root/tools/probe-req-inject.py" "$DEST"
 # sends no probe request at all.  Print the scan request so "no probe
 # response" can be told apart from "probe was never sent".
 python3 "$root/tools/scan-start-log.py" "$DEST"
+# r680: let the firmware send its own broadcast probes.  A probe response would
+# prove the transmit path works below mgmt_tx, which every WMI frame so far has not.
+python3 "$root/tools/scan-force-probe.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
