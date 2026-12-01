@@ -583,6 +583,10 @@ python3 "$root/tools/scan-force-probe.py" "$DEST"
 # with the broadcast-probe bit set; a counter that moves during the scan says the
 # firmware did transmit, a frozen set says its scan engine sent nothing either.
 python3 "$root/tools/stats-on-scan.py" "$DEST"
+# r684: the rings we receive on were programmed with pkt_filter_flags0/1 = 0,
+# so no probe response could ever reach the log.  Widen both bitmaps and the
+# forced-probe scan finally answers the transmit question.
+python3 "$root/tools/rx-mgmt-filter.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
