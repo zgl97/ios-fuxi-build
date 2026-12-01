@@ -529,6 +529,9 @@ python3 "$root/tools/mgmt-tx-tlv-len.py" "$DEST"
 # ath12k_wmi_mgmt_send()'s tx_params_valid stays 0 in this round.
 python3 "$root/tools/diag-count-log.py" "$DEST"
 python3 "$root/tools/stats-raw-dump.py" "$DEST"
+# r677: the pre-send counter snapshot.  Without a baseline the post-send
+# snapshot cannot show which counters the four transmitted frames moved.
+python3 "$root/tools/stats-pre-shot.py" "$DEST"
 
 # r673: the two rounds above ended at the same place -- the host cannot see what
 # the firmware decided about the frame.  Both remaining ways to ask it are

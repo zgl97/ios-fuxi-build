@@ -13,7 +13,7 @@
 # If the words are all zero the counters really are absent; if they are not,
 # the values are on the wire and the parse is what lost them.
 #
-# Ten words per line, six events: ~40 lines per boot.  Nothing here changes the
+# Ten words per line, twelve events, the whole payload: what a 60-word counter\n# array looks like only shows up if the dump is not cut at word 60.  Nothing changes the
 # request or the parse.
 import sys
 from pathlib import Path
@@ -32,10 +32,10 @@ PROBE = """\t{
 \t\tunsigned int nw_stl = skb->len >> 2;
 \t\tunsigned int nw_i;
 
-\t\tif (nw_st_n++ < 6) {
+\t\tif (nw_st_n++ < 12) {
 \t\t\tath12k_info(ab, "NWDIAG sts n %u len %u dwords %u\\n",
 \t\t\t\t    nw_st_n, skb->len, nw_stl);
-\t\t\tfor (nw_i = 0; nw_i < nw_stl && nw_i < 60; nw_i += 10)
+\t\t\tfor (nw_i = 0; nw_i < nw_stl && nw_i < 86; nw_i += 10)
 \t\t\t\tath12k_info(ab,
 \t\t\t\t\t    "NWDIAG sts %u %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\\n",
 \t\t\t\t\t    nw_i,
