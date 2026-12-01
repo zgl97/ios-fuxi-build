@@ -579,6 +579,10 @@ python3 "$root/tools/scan-start-log.py" "$DEST"
 # r680: let the firmware send its own broadcast probes.  A probe response would
 # prove the transmit path works below mgmt_tx, which every WMI frame so far has not.
 python3 "$root/tools/scan-force-probe.py" "$DEST"
+# r682: pdev counters on every scan event.  The scan sent no probe response even
+# with the broadcast-probe bit set; a counter that moves during the scan says the
+# firmware did transmit, a frozen set says its scan engine sent nothing either.
+python3 "$root/tools/stats-on-scan.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
