@@ -587,6 +587,13 @@ python3 "$root/tools/stats-on-scan.py" "$DEST"
 # so no probe response could ever reach the log.  Widen both bitmaps and the
 # forced-probe scan finally answers the transmit question.
 python3 "$root/tools/rx-mgmt-filter.py" "$DEST"
+# r685: the monitor on the AP channel caught 21,946 frames and not one auth frame,
+# while the same phone under MIUI does transmit Authentication on 5 GHz.  The one
+# field we hand the firmware that is provably wrong-looking is chanfreq: upstream
+# only fills it during remain-on-channel, so our command says "transmit on 0 MHz".
+# Substitute the vif's channel centre frequency when it is zero and print which
+# branch ran, so the next boot log shows what the firmware was actually told.
+python3 "$root/tools/mgmt-send-freq.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
