@@ -37,8 +37,8 @@ PROBE = """\t{
 
 \t\t\tnw_stsp_once = 1;
 \t\t\tnw_stsp_ret = ath12k_wmi_send_stats_request_cmd(ar,
-\t\t\t\t\t\t\t\tWMI_REQUEST_PDEV_STAT, 0, 0);
-\t\t\tath12k_info(ab, "NWDIAG stsp n 1 ret %d\\n", nw_stsp_ret);
+\t\t\t\t\t\t\t\tWMI_REQUEST_VDEV_STAT, vdev_id, 0);
+\t\t\tath12k_info(ab, "NWDIAG stsp n 1 ret %d vdev %u\\n", nw_stsp_ret, vdev_id);
 \t\t}
 \t}
 """

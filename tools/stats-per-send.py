@@ -29,9 +29,9 @@ PROBE = """\t{
 \t\tint nw_stsq_ret;
 
 \t\tnw_stsq_k++;
-\t\tnw_stsq_ret = ath12k_wmi_send_stats_request_cmd(ar, WMI_REQUEST_PDEV_STAT,
-\t\t\t\t\t\t\t0, 0);
-\t\tath12k_info(ab, "NWDIAG stsq n %u ret %d\\n", nw_stsq_k, nw_stsq_ret);
+\t\tnw_stsq_ret = ath12k_wmi_send_stats_request_cmd(ar, WMI_REQUEST_VDEV_STAT,
+\t\t\t\t\t\t\tvdev_id, 0);
+\t\tath12k_info(ab, "NWDIAG stsq n %u ret %d vdev %u\\n", nw_stsq_k, nw_stsq_ret, vdev_id);
 \t}
 """
 
