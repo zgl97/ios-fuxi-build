@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""r685: give WMI_MGMT_TX_SEND_CMDID a real channel frequency.
+"""r686: give WMI_MGMT_TX_SEND_CMDID the channel the vdev was actually started on.
 
-Why: r684 put a monitor on the AP's 2.4 GHz channel and watched a whole
-boot.  The host handed four management frames to the firmware (WMI mgmt send
-ret 0 each), the firmware wrote 700+ diagnostic records, and not one AUTH
-frame appeared on the air.  The same phone under MIUI transmits
-Authentication on 5 GHz ch36 (captured 23:11:54, SA 42:5c:1b:73:5d:1c), so
-the radio and the firmware's management TX engine do work.
+r685 proved the field is empty rather than wrong: every send printed
+"NWDIAG mgmtfreq keep 0", i.e. ath12k_wmi_mgmt_get_freq() returned 0, and the
+first fallback source -- ath12k_vif.chanctx, the copy the driver keeps for
+exactly this -- was empty too, so the substitution never fired.  That tells us
+mac80211 never assigned a channel context to this vif in the hybrid flow,
+which is itself consistent with a vdev that firmware may not know how to
+transmit on.
 
-The one field in our command that is known-wrong-looking is chanfreq:
-ath12k_wmi_mgmt_get_freq() only reports a frequency during remain-on-channel
-and returns 0 otherwise, so we ask the firmware to transmit a frame while
-telling it the frequency is 0.  Upstream relies on the vdev already knowing
-its channel; this firmware may not.  Patch: when the computed value is 0,
-substitute the vif's channel centre frequency, and print which branch ran so
-the next boot log says what the firmware was told.
+Two sources are tried now, most specific first, and the log line says which
+one answered:
+  1. arvif->ahvif->chanctx.def            (per-vif copy, empty in r685)
+  2. ath12k_ar_to_hw(ar)->conf.chandef    (hw-level channel, set whenever
+                                           mac80211 programmed a channel)
+If neither has a channel the line is "NWDIAG mgmtfreq none", which is a
+finding in itself: nothing in the driver knows a frequency at that moment.
 """
 
 import sys
@@ -26,11 +27,25 @@ OLD = "\tcmd->chanfreq = cpu_to_le32(ath12k_wmi_mgmt_get_freq(ar, info));\n"
 
 NEW = (
     "\tcmd->chanfreq = cpu_to_le32(ath12k_wmi_mgmt_get_freq(ar, info));\n"
-    "\tif (!cmd->chanfreq && arvif->ahvif && arvif->ahvif->chanctx.def.chan) {\n"
-    "\t\tu32 nw_freq = arvif->ahvif->chanctx.def.chan->center_freq;\n"
+    "\tif (!cmd->chanfreq) {\n"
+    "\t\tconst struct cfg80211_chan_def *nw_cd = NULL;\n"
+    "\t\tint nw_src = 0;\n"
     "\n"
-    "\t\tcmd->chanfreq = cpu_to_le32(nw_freq);\n"
-    "\t\tath12k_info(ab, \"NWDIAG mgmtfreq set %u\\n\", nw_freq);\n"
+    "\t\tif (arvif->ahvif && arvif->ahvif->chanctx.def.chan) {\n"
+    "\t\t\tnw_cd = &arvif->ahvif->chanctx.def;\n"
+    "\t\t\tnw_src = 1;\n"
+    "\t\t} else if (ath12k_ar_to_hw(ar)->conf.chandef.chan) {\n"
+    "\t\t\tnw_cd = &ath12k_ar_to_hw(ar)->conf.chandef;\n"
+    "\t\t\tnw_src = 2;\n"
+    "\t\t}\n"
+    "\n"
+    "\t\tif (nw_cd) {\n"
+    "\t\t\tcmd->chanfreq = cpu_to_le32(nw_cd->chan->center_freq);\n"
+    "\t\t\tath12k_info(ab, \"NWDIAG mgmtfreq set %u src %d\\n\",\n"
+    "\t\t\t\t    (u32)nw_cd->chan->center_freq, nw_src);\n"
+    "\t\t} else {\n"
+    "\t\t\tath12k_info(ab, \"NWDIAG mgmtfreq none\\n\");\n"
+    "\t\t}\n"
     "\t} else {\n"
     "\t\tath12k_info(ab, \"NWDIAG mgmtfreq keep %u\\n\",\n"
     "\t\t\t    (u32)le32_to_cpu(cmd->chanfreq));\n"
@@ -47,7 +62,7 @@ def wmi_path(dest: Path) -> Path:
     ):
         if cand.is_file():
             return cand
-    raise SystemExit(f"r685: wmi.c not found under {dest}")
+    raise SystemExit(f"r686: wmi.c not found under {dest}")
 
 
 def main() -> int:
@@ -56,14 +71,17 @@ def main() -> int:
         return 2
     path = wmi_path(Path(sys.argv[1]))
     text = path.read_text()
-    if MARK in text:
-        print(f"ok mgmt-send-freq: {path.name} already carries the probe")
+    if "NWDIAG mgmtfreq none" in text:
+        print(f"ok mgmt-send-freq: {path.name} already carries the r686 probe")
         return 0
+    if MARK in text:
+        raise SystemExit(
+            "r686: an older mgmtfreq probe is already in wmi.c; unstage it first")
     if text.count(OLD) != 1:
         raise SystemExit(
-            f"r685: anchor count={text.count(OLD)}, refusing to patch {path}")
+            f"r686: anchor count={text.count(OLD)}, refusing to patch {path}")
     path.write_text(text.replace(OLD, NEW, 1))
-    print("ok mgmt-send-freq: patched wmi.c (chanfreq fallback to vif chandef)")
+    print("ok mgmt-send-freq: patched wmi.c (chanfreq from chanctx/hw conf)")
     return 0
 
 
