@@ -32,7 +32,7 @@ PROBE = """\t{
 \t\tunsigned int nw_stl = skb->len >> 2;
 \t\tunsigned int nw_i;
 
-\t\tif (nw_st_n++ < 12) {
+\t\tif (nw_st_n++ < 32) {
 \t\t\tath12k_info(ab, "NWDIAG sts n %u len %u dwords %u\\n",
 \t\t\t\t    nw_st_n, skb->len, nw_stl);
 \t\t\tfor (nw_i = 0; nw_i < nw_stl && nw_i < 86; nw_i += 10)

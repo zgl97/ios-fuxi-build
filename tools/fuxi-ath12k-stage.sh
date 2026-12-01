@@ -532,6 +532,9 @@ python3 "$root/tools/stats-raw-dump.py" "$DEST"
 # r677: the pre-send counter snapshot.  Without a baseline the post-send
 # snapshot cannot show which counters the four transmitted frames moved.
 python3 "$root/tools/stats-pre-shot.py" "$DEST"
+# r678: one snapshot per mgmt frame.  r677 saw two counters move by exactly 1
+# while two frames went out; per-send snapshots say whether that is per-frame.
+python3 "$root/tools/stats-per-send.py" "$DEST"
 
 # r673: the two rounds above ended at the same place -- the host cannot see what
 # the firmware decided about the frame.  Both remaining ways to ask it are
