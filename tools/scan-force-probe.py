@@ -29,8 +29,10 @@ PATCH = (
     "\t/* r680: broadcast probe requests from the firmware's own scan engine. */\n"
     "\tcmd->scan_ctrl_flags |= cpu_to_le32(WMI_SCAN_ADD_BCAST_PROBE_REQ);\n"
     "\tcmd->n_probes = cpu_to_le32(2);\n"
-    "\tath12k_dbg(ar->ab, ATH12K_DBG_WMI,\n"
-    "\t\t   \"NWDIAG scanforce probes 2 bcast 1\\n\");\n"
+    "\t/* ath12k_info, not ath12k_dbg: r680 lost this line to debug_mask. */\n"
+    "\tath12k_info(ar->ab,\n"
+    "\t\t    \"NWDIAG scanforce probes 2 bcast 1 flags 0x%x\\n\",\n"
+    "\t\t    (u32)le32_to_cpu(cmd->scan_ctrl_flags));\n"
 )
 
 
