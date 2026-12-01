@@ -505,6 +505,30 @@ python3 "$root/tools/mgmt-tx-cmdbuf.py" "$DEST"
 # frame array and drops it without an error.  Take the length from the address
 # the frame TLV really has, and print sizeof/offsetof to expose the layout.
 python3 "$root/tools/mgmt-tx-tlv-len.py" "$DEST"
+# r671: the host side of the auth frame is exhausted -- frame, alignment, vdev
+# state, channel, TLV length and the DP/TCL hand-off are all ruled out, and the
+# firmware answers WMI_MGMT_TX_SEND_CMDID with a bare completion that says
+# nothing about acceptance.  Stop staring at the host and ask the firmware two
+# questions it answers by itself:
+#   diag-count-log   -- one line per 0x1d011 diagnostic event, plus a stamp
+#                       printed right before the mgmt command is queued.
+#                       Without the stamp a diag event cannot be placed on the
+#                       console timeline, so "the firmware logged something
+#                       while holding our frame" was indistinguishable from
+#                       "the firmware logged startup noise" (r654/r655: all 96
+#                       instrumented events were still pre-auth).  The full
+#                       payload of the first event is printed once, because
+#                       r654's "binary, no ASCII" verdict came from a truncated
+#                       view of it.
+#   stats-raw-dump   -- the words of WMI_UPDATE_STATS_EVENTID before parsing.
+#                       r633/r634 read all-zero counters out of it and called
+#                       them absent; a wrong TLV offset in the wifi7 layout
+#                       produces exactly the same zeros, and the two read very
+#                       differently.
+# Both are observation only: no command is added, none is reordered, and
+# ath12k_wmi_mgmt_send()'s tx_params_valid stays 0 in this round.
+python3 "$root/tools/diag-count-log.py" "$DEST"
+python3 "$root/tools/stats-raw-dump.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
