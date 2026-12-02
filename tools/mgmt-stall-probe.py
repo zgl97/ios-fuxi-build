@@ -43,7 +43,7 @@ static void nw_mgmt_stall_scan(struct ath12k *ar)
 \t\tif (now - nw_mgmt_pend[i].stamp < HZ / 2)
 \t\t\tcontinue;
 \t\tnw_mgmt_pend[i].stale = true;
-\t\tath12k_info(ar->ab, "NWDIAG mgmt stall desc %%u age_j %%lu\\n",
+\t\tath12k_info(ar->ab, "NWDIAG mgmt stall desc %u age_j %lu\\n",
 \t\t\t    nw_mgmt_pend[i].desc,
 \t\t\t    now - nw_mgmt_pend[i].stamp);
 \t}
@@ -55,7 +55,7 @@ static void nw_mgmt_stall_record(struct ath12k *ar, u32 desc)
 \tnw_mgmt_pend[nw_mgmt_pend_next].desc = desc;
 \tnw_mgmt_pend[nw_mgmt_pend_next].stamp = jiffies;
 \tnw_mgmt_pend[nw_mgmt_pend_next].stale = false;
-\tnw_mgmt_pend_next = (nw_mgmt_pend_next + 1) %% NW_MGMT_PEND_SLOTS;
+\tnw_mgmt_pend_next = (nw_mgmt_pend_next + 1) % NW_MGMT_PEND_SLOTS;
 }
 
 static void nw_mgmt_stall_clear(u32 desc)
