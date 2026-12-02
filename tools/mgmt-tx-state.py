@@ -18,10 +18,7 @@ import sys
 MARK_TX = "NWDIAG txstate n %u"
 MARK_MASK = "NWDIAG txmask set 0x%x ret %d"
 
-GLOBALS = (
-    "static unsigned int nw_txstate_n;\n"
-    "static unsigned int nw_txmask_sent;\n"
-)
+GLOBALS = "static unsigned int nw_txstate_n;\n"
 
 ANCHOR_GLOBALS = "int ath12k_wmi_mgmt_send(struct ath12k_link_vif *arvif, u32 buf_id,\n"
 
@@ -34,6 +31,10 @@ SEND_INSERT = (
 )
 
 ANCHOR_MACSTART = "\t\tret = ath12k_mac_start(ar);\n"
+# nw_txmask_sent lives in mac.c (the flag guards the one-shot push), so it must
+# be declared at file scope there -- wmi.c only owns nw_txstate_n.
+MAC_GLOBALS = "static unsigned int nw_txmask_sent;\n"
+ANCHOR_MAC_GLOBALS = "static int ath12k_mac_start(struct ath12k *ar)\n"
 MACSTART_INSERT = (
     "\t\tif (!ret && !nw_txmask_sent) {\n"
     "\t\t\tint nw_txmask_ret;\n"
@@ -90,6 +91,7 @@ def main():
     mac = mac_path(root)
     patch(wmi, ANCHOR_GLOBALS, GLOBALS, "nw_txstate_n", before=True)
     patch(wmi, ANCHOR_SEND, SEND_INSERT, MARK_TX, before=True)
+    patch(mac, ANCHOR_MAC_GLOBALS, MAC_GLOBALS, "nw_txmask_sent", before=True)
     patch(mac, ANCHOR_MACSTART, MACSTART_INSERT, MARK_MASK, before=False)
 
 
