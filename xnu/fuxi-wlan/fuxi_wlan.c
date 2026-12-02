@@ -2798,7 +2798,10 @@ wl_m6o_wait(uint64_t pa, uint32_t mask, uint32_t expected, unsigned ms)
 
 /* ---- opt-in ON-only rail re-votes; audit: docs-lanes/wlan-rails.md ----
  * External PMU inputs, not the WCN PMU's internal WLAN output regulators.
- * Preserve M6o's downstream order and requested mV, including S4E=950.
+ * Preserve M6o's downstream order and requested mV, taken from the live DT's
+ * chip_cfg@0 (supported-ids 0x1103): vdd-wlan-rfa1 1.9 V sits on smpg4 and
+ * vdd-wlan-rfa2 1.35 V on smpg6, the opposite of the chip_cfg@1 pairing this
+ * table used to carry (r702).
  * VRM register facts: voltage +0 (mV), enable +4, mode +8; PMIC HPM/PWM=7.
  * rh_send already supports a waited single-register regulator request.
  */
@@ -2807,11 +2810,11 @@ static const struct {
 	const char *name;
 } wl_rails[] = {
 	{0, 0x40a00, 1800, "ldob15"},
-	{4, 0x44000, 1000, "smpg5"},
+	{4, 0x44000, 950, "smpg5"},
 	{2, 0x40400, 980, "smpg2"},
-	{1, 0x40200, 950, "smpe4"},
-	{5, 0x40600, 1900, "smpg6"},
-	{3, 0x40500, 1350, "smpg4"},
+	{1, 0x40200, 966, "smpe4"},
+	{5, 0x40600, 1350, "smpg6"},
+	{3, 0x40500, 1900, "smpg4"},
 };
 
 static int

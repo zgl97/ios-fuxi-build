@@ -35,17 +35,23 @@ for each instance, so none is inferred from the letter alone.
 | cmd-db base | Resource / PMIC regulator | Report | M6o and new vote (mV) | Existing normal M3 (mV) | Recorded board supply / PMU input | Voltage assessment |
 | --- | --- | --- | --- | --- | --- | --- |
 | `0x40a00` | `ldob15`, B LDO15 (L15B) | 20 | 1800 | 1800 | `vdd-wlan-io`, PMU `vddio` | Sensible 1.8 V IO input; strong board evidence. Not a proven direct feed to endpoint `vddpcie1p8`. |
-| `0x44000` | `smpg5`, G SMPS5 (S5G) | 24 | 1000 | 1000 | WLAN `vdd`, PMU `vdd` | Matches the recorded 1.0 V WLAN input; exact internal downstream domains unproven. |
+| `0x44000` | `smpg5`, G SMPS5 (S5G) | 24 | 950 | 950 | WLAN `vdd`, PMU `vdd` | Near the 0.95 V nominal the CNSS node's sibling configuration asks for; the 1.0 V this table used to carry came from the other module variant's node. |
 | `0x40400` | `smpg2`, G SMPS2 (S2G) | 22 | 980 | 980 | WLAN `aon`, PMU `vddaon` | Matches the recorded 0.98 V AON input; plausible headroom for the internal AON regulator. |
-| `0x40200` | `smpe4`, E SMPS4 (S4E) | 21 | 950 | 952 | WLAN `dig`, PMU `vdddig` | Matches the recorded 0.95 V request. M3 uses the documented 952 mV init value; see quantization caveat below. |
-| `0x40600` | `smpg6`, G SMPS6 (S6G) | 25 | 1900 | 1900 | WLAN `rfa1`, PMU `vddrfa1p8` | Sensible parent for nominal 1.8 V RF; recorded 1.9 V external input supplies regulator headroom. |
-| `0x40500` | `smpg4`, G SMPS4 (S4G) | 23 | 1350 | 1350 | WLAN `rfa2`, PMU `vddrfa1p2` | Sensible parent for nominal 1.2 V RF; recorded 1.35 V external input supplies regulator headroom. |
+| `0x40200` | `smpe4`, E SMPS4 (S4E) | 21 | 966 | 966 | WLAN `dig`, PMU `vdddig` | `qcom,vdd-wlan-dig-config` asks for 966 mV; the earlier 952 mV came from the other variant's node and was kept only as a "quantization" compromise. |
+| `0x40600` | `smpg6`, G SMPS6 (S6G) | 25 | 1350 | 1350 | WLAN `rfa2`, PMU `vddrfa1p2` | `vdd-wlan-rfa2-config` (1.35 V) names this rail as its parent. |
+| `0x40500` | `smpg4`, G SMPS4 (S4G) | 23 | 1900 | 1900 | WLAN `rfa1`, PMU `vddrfa1p8` | `vdd-wlan-rfa1-config` (1.9 V) names this rail as its parent. |
 
 The legacy M3 order is **S5G, L15B, S2G, S4E, S4G, S6G**, with 1 ms after
 each voltage/enable pair. M6o and this experiment use **L15B, S5G, S2G,
-S4E, S6G, S4G**. The `rfa1`/`rfa2` board labels must not be interpreted as
-literal 1.2/1.8 V output names: the recorded voltages and existing ordering
-associate S6G with the higher RF input and S4G with the lower one.
+S4E, S6G, S4G**. The `rfa1`/`rfa2` board labels are *parent supplies*, not
+voltage names: the live DT's `chip_cfg@0` (the node whose `supported-ids` is
+0x1103, this phone's module) hangs `vdd-wlan-rfa1-config` (1.9 V) on
+`pm_v6g_s4` and `vdd-wlan-rfa2-config` (1.35 V) on `pm_v6g_s6`. For a release
+build the two PA rails therefore go **S4G = 1900 mV** and **S6G = 1350 mV** -
+the opposite of the pairing an earlier revision took from `chip_cfg@1`
+(0x1107), which left the PA stage fed 1.35 V where the board wants 1.9 V.
+Received frames worked with the wrong pairing; transmit never left the radio
+(r701 air capture, 0 of 2,997 frames carried our address).
 
 These six requested voltages are supported by the existing board audit;
 none is a new voltage inferred solely from a generic WCN7850 binding. The
@@ -77,8 +83,8 @@ needs a separate external 1.2 V IO feed or supplies it another way.
 | `vddwlmx` | LDO3, nominal WLMX 0.85 V | S4E DIG is a plausible upstream feed; exact internal connection is unverified. |
 | `vddrfacmn` | LDO0, RF common | No separate resource or proven external-parent assignment in this table. |
 | `vddrfa0p8` | LDO5, RF 0.8 V | No separate resource or proven external-parent assignment in this table. |
-| `vddrfa1p2` | LDO6, RF 1.2 V | S4G 1.35 V is the board-associated external lower RF input; internal routing is unverified. |
-| `vddrfa1p8` | LDO7, RF 1.8 V | S6G 1.9 V is the board-associated external higher RF input; internal routing is unverified. |
+| `vddrfa1p2` | LDO6, RF 1.2 V | S6G 1.35 V is this variant's parent supply (`vdd-wlan-rfa2-config`); internal routing is unverified. |
+| `vddrfa1p8` | LDO7, RF 1.8 V | S4G 1.9 V is this variant's parent supply (`vdd-wlan-rfa1-config`); internal routing is unverified. |
 | `vddpcie0p9` | LDO8, endpoint PCIe 0.9 V | No separate resource or proven external-parent assignment in this table. |
 | `vddpcie1p8` | LDO9, endpoint PCIe 1.8 V | No separate resource or proven external-parent assignment in this table; L15B IO is not sufficient evidence of this connection. |
 

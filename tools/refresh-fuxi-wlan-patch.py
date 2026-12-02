@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Regenerate the bsd/dev/wlan.c hunk of patch 0099 from the shim source.
+"""Regenerate the whole-file hunks of patch 0099 from their sources.
 
-xnu/fuxi-wlan/fuxi_wlan.c:383 does `#include "wlan.c"`, and that wlan.c is not a
-file under version control: patch 0099 carries it as a whole-file hunk whose
-bytes must equal shim/fuxi-probe/wlan.c. Nothing else regenerates it, so a shim
-edit without this step leaves the kernel building the previous revision.
+Two files in the kernel tree are not standalone: they are carried whole in
+patch 0099 and included from bsd/dev/fuxi_wlan.c.
+
+  bsd/dev/fuxi_wlan.c  <- xnu/fuxi-wlan/fuxi_wlan.c
+  bsd/dev/wlan.c       <- shim/fuxi-probe/wlan.c   (fuxi_wlan.c:383 includes it)
+
+Nothing else regenerates them, so an edit without this step leaves the kernel
+building the previous revision (and the m6o/rails host tests reject the patch
+because the hunk and its source disagree byte for byte).
 
 Reads with universal newlines (git checks the shim out CRLF on this host, the
-patch is LF) and writes LF. Other files in the patch are left untouched byte for
-byte. Idempotent: running it twice changes nothing.
+patch is LF) and writes LF. Other sections of the patch are left untouched.
+Idempotent: running it twice changes nothing.
 """
 from pathlib import Path
 import re
@@ -16,18 +21,18 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCH = ROOT / 'xnu/patches/0099-fuxi-wlan.patch'
-SRC = ROOT / 'shim/fuxi-probe/wlan.c'
-TARGET = 'bsd/dev/wlan.c'
+
+# (target inside the kernel tree, source path relative to the repo root)
+SOURCES = [
+    ('bsd/dev/fuxi_wlan.c', ROOT / 'xnu/fuxi-wlan/fuxi_wlan.c'),
+    ('bsd/dev/wlan.c', ROOT / 'shim/fuxi-probe/wlan.c'),
+]
 HUNK = re.compile(r'^@@ -0,0 \+1,(\d+) @@$')
 
 
-def main():
-    lines = PATCH.read_text(encoding='utf-8').splitlines()
-    try:
-        at = lines.index('--- a/' + TARGET)
-    except ValueError:
-        raise SystemExit('FAIL: %s section not found in %s' % (TARGET, PATCH))
-    if lines[at + 1] != '+++ b/' + TARGET:
+def refresh(lines, target, src):
+    at = lines.index('--- a/' + target)
+    if lines[at + 1] != '+++ b/' + target:
         raise SystemExit('FAIL: header pair does not match at line %d' % (at + 2))
     m = HUNK.match(lines[at + 2])
     if not m:
@@ -42,17 +47,22 @@ def main():
     if after and not after[0].startswith(('--- a/', 'diff --git')):
         raise SystemExit('FAIL: hunk body overruns into %r' % after[0])
 
-    want = SRC.read_text(encoding='utf-8').splitlines()
+    want = src.read_text(encoding='utf-8').splitlines()
     new_body = ['+' + line for line in want]
-
     if body == new_body:
-        print('WLAN_HUNK_OK %s lines=%d (unchanged)' % (TARGET, len(new_body)))
-        return 0
-
+        print('HUNK_OK %s lines=%d (unchanged)' % (target, len(new_body)))
+        return lines
     out = lines[:at + 2] + ['@@ -0,0 +1,%d @@' % len(want)] + new_body + after
-    PATCH.write_text('\n'.join(out) + '\n', encoding='utf-8', newline='\n')
-    print('WLAN_HUNK_REFRESHED %s lines %d -> %d (%s)'
-          % (TARGET, old_count, len(new_body), SRC.relative_to(ROOT)))
+    print('HUNK_REFRESHED %s lines %d -> %d (%s)'
+          % (target, old_count, len(new_body), src.relative_to(ROOT)))
+    return out
+
+
+def main():
+    lines = PATCH.read_text(encoding='utf-8').splitlines()
+    for target, src in SOURCES:
+        lines = refresh(lines, target, src)
+    PATCH.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
     return 0
 
 
