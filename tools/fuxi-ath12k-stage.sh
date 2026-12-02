@@ -606,6 +606,12 @@ python3 "$root/tools/mac-state-dump.py" "$DEST"
 # r690: the peer create went out before the vdev was up and firmware never
 # answered it.  Retry it right after the vdev is marked up.
 python3 "$root/tools/peer-recreate.py" "$DEST"
+# mgmt-tx-state (r692) -- every mgmt send prints num_tx_chains /
+#   cfg_tx_chainmask / cfg_rx_chainmask / vdev up, and mac_start pushes
+# WMI_PDEV_PARAM_TX_CHAIN_MASK once.  A zero or stale transmit chain mask is
+# the cheapest remaining explanation for "the firmware accepts the frame,
+# never posts a completion, and nothing radiates".
+python3 "$root/tools/mgmt-tx-state.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
