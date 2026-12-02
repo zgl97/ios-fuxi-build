@@ -603,10 +603,14 @@ python3 "$root/tools/vdev-freq-stash.py" "$DEST"
 # Android transmits fine.  So the question is upstream: does the driver think
 # this vdev is up, and does it have any peer at all?  Read-only dump.
 python3 "$root/tools/mac-state-dump.py" "$DEST"
+# r690: the peer create went out before the vdev was up and firmware never
+# answered it.  Retry it right after the vdev is marked up.
+python3 "$root/tools/peer-recreate.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
 (cd "$DEST" && NW_SKIP_SOURCE_LOCK=1 bash tools/prepare.sh)
 echo "pinned=$(find "$DEST/out/pinned" -type l | wc -l | tr -d ' ') ath12k=$(find "$DEST/out/ath12k-src" -type l | wc -l | tr -d ' ') mac80211=$(find "$DEST/out/mac80211" -type l | wc -l | tr -d ' ') cfg80211=$(find "$DEST/out/cfg80211" -type l | wc -l | tr -d ' ')"
+
 
 
