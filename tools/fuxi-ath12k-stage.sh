@@ -625,6 +625,12 @@ python3 "$root/tools/mgmt-stall-probe.py" "$DEST"
 # bss_info_changed mask, so we learn whether BSS_CHANGED_ASSOC ever reaches the
 # driver at all.  Print-only; no control flow changes.
 python3 "$root/tools/vdevup-log.py" "$DEST"
+# r702: the descriptor is built from dp_link_vif: bank_id selects a TCL bank
+# register at 0x00a4408c + 4*bank_id, and that register holds the encapsulation,
+# address-search and vdev-check bits.  Print the context and read the register
+# for the first four frames.  A zero config on the bank in use means the
+# hardware has nothing to route the frame with - a silent drop, no completion.
+python3 "$root/tools/tx-bank-log.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
