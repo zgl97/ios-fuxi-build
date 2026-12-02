@@ -612,6 +612,12 @@ python3 "$root/tools/peer-recreate.py" "$DEST"
 # the cheapest remaining explanation for "the firmware accepts the frame,
 # never posts a completion, and nothing radiates".
 python3 "$root/tools/mgmt-tx-state.py" "$DEST"
+# r696: does the driver itself still believe a management frame is outstanding?
+# Nothing in this port times a pending mgmt frame out; upstream mac80211 does it
+# through the tx status path.  Record each desc_id with a timestamp, clear it in
+# the completion handler, and report entries older than 500 ms on the next send.
+# A stall line proves the driver also thinks the frame was never transmitted.
+python3 "$root/tools/mgmt-stall-probe.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
