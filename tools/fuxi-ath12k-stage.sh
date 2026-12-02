@@ -618,6 +618,13 @@ python3 "$root/tools/mgmt-tx-state.py" "$DEST"
 # the completion handler, and report entries older than 500 ms on the next send.
 # A stall line proves the driver also thinks the frame was never transmitted.
 python3 "$root/tools/mgmt-stall-probe.py" "$DEST"
+# r698: "NWDIAG vdev up early ... up 0 aidset 0" was read as firmware state, but
+# the `up` field is sampled before this patch assigns it and `aidset` was the
+# literal 0U.  Decode WMI_VDEV_UP where it is actually encoded (wmi.c: one choke
+# point for the r651 poke, ath12k_bss_assoc() and the vendor paths) and log the
+# bss_info_changed mask, so we learn whether BSS_CHANGED_ASSOC ever reaches the
+# driver at all.  Print-only; no control flow changes.
+python3 "$root/tools/vdevup-log.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'

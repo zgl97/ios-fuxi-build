@@ -33,10 +33,19 @@ MAC_NEW = (
     "\t\tdbg_up_p.bssid = arvif->bssid;\n"
     "\t\tdbg_up_p.tx_bssid = NULL;\n"
     "\t\tdbg_up_ret = ath12k_wmi_vdev_up(ar, &dbg_up_p);\n"
+    # r698: `aidset` used to print the literal 0U, which read as "firmware has
+    # no assoc id" when it only ever meant "we sent aid 0".  Print the aid that
+    # actually went into the TLV, plus the state the poke left behind.
     "\t\tath12k_info(ab, \"NWDIAG vdev up early n %u ret %d up %u aidset %u\\n\",\n"
-    "\t\t\t    dbg_up_n, dbg_up_ret, (unsigned int)arvif->is_up, 0U);\n"
+    "\t\t\t    dbg_up_n, dbg_up_ret, (unsigned int)arvif->is_up,\n"
+    "\t\t\t    dbg_up_p.aid);\n"
     "\t\tif (!dbg_up_ret)\n"
     "\t\t\tarvif->is_up = true;\n"
+    "\t\tath12k_info(ab,\n"
+    "\t\t\t    \"NWDIAG vdev up early after n %u isup %u started %u peers %u bssid %pM\\n\",\n"
+    "\t\t\t    dbg_up_n, (unsigned int)arvif->is_up,\n"
+    "\t\t\t    (unsigned int)arvif->is_started,\n"
+    "\t\t\t    (unsigned int)ar->num_peers, arvif->bssid);\n"
     "\t}\n"
     "\n" + MAC_OLD
 )
