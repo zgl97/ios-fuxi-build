@@ -599,9 +599,14 @@ python3 "$root/tools/mgmt-send-freq.py" "$DEST"
 # ath12k_mac_vdev_start_restart() receives, so stash it there and let the
 # fallback chain above read it as the last resort.
 python3 "$root/tools/vdev-freq-stash.py" "$DEST"
+# r689: r688 fixed the channel and nothing changed, while the same handset on
+# Android transmits fine.  So the question is upstream: does the driver think
+# this vdev is up, and does it have any peer at all?  Read-only dump.
+python3 "$root/tools/mac-state-dump.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
 (cd "$DEST" && NW_SKIP_SOURCE_LOCK=1 bash tools/prepare.sh)
 echo "pinned=$(find "$DEST/out/pinned" -type l | wc -l | tr -d ' ') ath12k=$(find "$DEST/out/ath12k-src" -type l | wc -l | tr -d ' ') mac80211=$(find "$DEST/out/mac80211" -type l | wc -l | tr -d ' ') cfg80211=$(find "$DEST/out/cfg80211" -type l | wc -l | tr -d ' ')"
+
 
