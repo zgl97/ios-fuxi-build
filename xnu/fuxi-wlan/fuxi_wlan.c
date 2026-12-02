@@ -2810,11 +2810,11 @@ static const struct {
 	const char *name;
 } wl_rails[] = {
 	{0, 0x40a00, 1800, "ldob15"},
-	{4, 0x44000, 950, "smpg5"},
+	{4, 0x44000, 1000, "smpg5"},
 	{2, 0x40400, 980, "smpg2"},
 	{1, 0x40200, 966, "smpe4"},
-	{5, 0x40600, 1350, "smpg6"},
-	{3, 0x40500, 1900, "smpg4"},
+	{5, 0x40600, 1900, "smpg6"},
+	{3, 0x40500, 1350, "smpg4"},
 };
 
 static int
@@ -5832,6 +5832,10 @@ fuxi_wlan_init(void)
 	if (!PE_parse_boot_argn("fuxiwlan", &arg, sizeof(arg)) || arg <= 0) {
 		return;
 	}
+
+	/* Reached means the boot-arg was seen; if the log stops before this line the
+	 * stall is upstream of Wi-Fi entirely (r710 instrumentation). */
+	printf("FUXI WLAN: init entered arg %d\n", arg);
 	unsigned limit = (arg == 1 || arg > (int)WL5_STEPS) ? WL5_STEPS : (unsigned)arg;
 	wl_iova_configure();
 	printf("FUXI WLAN: enabled (fuxiwlan=%d), WCN7850 power-up + PCIe0 + MHI firmware, limit %u\n",

@@ -35,30 +35,33 @@ for each instance, so none is inferred from the letter alone.
 | cmd-db base | Resource / PMIC regulator | Report | M6o and new vote (mV) | Existing normal M3 (mV) | Recorded board supply / PMU input | Voltage assessment |
 | --- | --- | --- | --- | --- | --- | --- |
 | `0x40a00` | `ldob15`, B LDO15 (L15B) | 20 | 1800 | 1800 | `vdd-wlan-io`, PMU `vddio` | Sensible 1.8 V IO input; strong board evidence. Not a proven direct feed to endpoint `vddpcie1p8`. |
-| `0x44000` | `smpg5`, G SMPS5 (S5G) | 24 | 950 | 950 | WLAN `vdd`, PMU `vdd` | Near the 0.95 V nominal the CNSS node's sibling configuration asks for; the 1.0 V this table used to carry came from the other module variant's node. |
+| `0x44000` | `smpg5`, G SMPS5 (S5G) | 24 | 1000 | 1000 | WLAN `vdd`, PMU `vdd` | Neither `chip_cfg` node carries a `vdd-wlan-vdd-config`, so the value the working M3 sequence used is kept; the sheng reference votes 950 mV here, which is a candidate to try if everything else is clean. |
 | `0x40400` | `smpg2`, G SMPS2 (S2G) | 22 | 980 | 980 | WLAN `aon`, PMU `vddaon` | Matches the recorded 0.98 V AON input; plausible headroom for the internal AON regulator. |
 | `0x40200` | `smpe4`, E SMPS4 (S4E) | 21 | 966 | 966 | WLAN `dig`, PMU `vdddig` | `qcom,vdd-wlan-dig-config` asks for 966 mV; the earlier 952 mV came from the other variant's node and was kept only as a "quantization" compromise. |
-| `0x40600` | `smpg6`, G SMPS6 (S6G) | 25 | 1350 | 1350 | WLAN `rfa2`, PMU `vddrfa1p2` | `vdd-wlan-rfa2-config` (1.35 V) names this rail as its parent. |
-| `0x40500` | `smpg4`, G SMPS4 (S4G) | 23 | 1900 | 1900 | WLAN `rfa1`, PMU `vddrfa1p8` | `vdd-wlan-rfa1-config` (1.9 V) names this rail as its parent. |
+| `0x40600` | `smpg6`, G SMPS6 (S6G) | 25 | 1900 | 1900 | WLAN `rfa1`, PMU `vddrfa1p8` | `vdd-wlan-rfa1-supply` is phandle 0x303 = `pm_v6g_s6`, and `pdc_init_table` asks for `s6g.v 1900`. |
+| `0x40500` | `smpg4`, G SMPS4 (S4G) | 23 | 1350 | 1350 | WLAN `rfa2`, PMU `vddrfa1p2` | `vdd-wlan-rfa2-supply` is phandle 0x301 = `pm_v6g_s4`, and `pdc_init_table` asks for `s4g.v 1350`. |
 
 The legacy M3 order is **S5G, L15B, S2G, S4E, S4G, S6G**, with 1 ms after
 each voltage/enable pair. M6o and this experiment use **L15B, S5G, S2G,
 S4E, S6G, S4G**. The `rfa1`/`rfa2` board labels are *parent supplies*, not
 voltage names: the live DT's `chip_cfg@0` (the node whose `supported-ids` is
-0x1103, this phone's module) hangs `vdd-wlan-rfa1-config` (1.9 V) on
-`pm_v6g_s4` and `vdd-wlan-rfa2-config` (1.35 V) on `pm_v6g_s6`. For a release
-build the two PA rails therefore go **S4G = 1900 mV** and **S6G = 1350 mV** -
-the opposite of the pairing an earlier revision took from `chip_cfg@1`
-(0x1107), which left the PA stage fed 1.35 V where the board wants 1.9 V.
-Received frames worked with the wrong pairing; transmit never left the radio
-(r701 air capture, 0 of 2,997 frames carried our address).
+0x1103, this phone's module) names `vdd-wlan-rfa1-supply = <0x303>`
+(`pm_v6g_s6`, 1.9 V) and `vdd-wlan-rfa2-supply = <0x301>` (`pm_v6g_s4`,
+1.35 V), matching its own `pdc_init_table` (`s6g.v 1900`, `s4g.v 1350`). So
+the PA rails stay **S6G = 1900 mV** and **S4G = 1350 mV**. An r702 revision
+read those two phandles the other way round, swapped the rails, and r703 hung
+before step 1; r704 restored the pairing. The one real difference on this
+phone is `dig`: its node asks for `0xebd70` (966 mV) where the variant node
+said 950 mV, so **S4E = 966 mV**. Received frames worked with the wrong
+pairing; transmit never left the radio
 
 These six requested voltages are supported by the existing board audit;
-none is a new voltage inferred solely from a generic WCN7850 binding. The
-new experiment deliberately preserves M6o's raw **950 mV** request for S4E.
-M3's **952 mV** was chosen to cover the 950 mV nominal request with the
-regulator's init voltage. A raw VRM request is not Linux regulator-selector
-quantization: acceptance does not establish which physical voltage results.
+none is a new voltage inferred solely from a generic WCN7850 binding. This
+experiment asks for the **966 mV** this phone's own node names (`0xebd70`),
+one step above M6o's raw 950 mV and M3's 952 mV; that difference is
+deliberate and recorded, not an inferred undervoltage. A raw VRM request is
+not Linux regulator-selector quantization: acceptance does not establish
+which physical voltage results.
 This is an experimental difference to record, not a demonstrated undervoltage
 or a claimed fix. These are shared resources; neither completion nor an ON
 vote proves exclusive ownership or pin-level power integrity.

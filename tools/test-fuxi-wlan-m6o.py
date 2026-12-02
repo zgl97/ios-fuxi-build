@@ -368,7 +368,7 @@ int main(void) {
     setup("cyclerails"); assert(wl_seq_flags==(WL_O_CYCLE|WL_O_CYCLERAILS));
     assert(!wl5_step(17) && nrail==18 && sleeps==54);
     const unsigned addr[]={0x40504,0x40604,0x40204,0x40404,0x44004,0x40a04,0x40a00,0x40a04,0x44000,0x44004,0x40400,0x40404,0x40200,0x40204,0x40600,0x40604,0x40500,0x40504};
-    const unsigned data[]={0,0,0,0,0,0,1800,1,950,1,980,1,966,1,1350,1,1900,1};
+    const unsigned data[]={0,0,0,0,0,0,1800,1,1000,1,980,1,966,1,1900,1,1350,1};
     for(unsigned i=0;i<18;i++) assert(rail_addr[i]==addr[i] && rail_data[i]==data[i]);
     assert(strstr(logbuf,"begin rail enable addr 0x40504 value 0") &&
            strstr(logbuf,"begin rail voltage addr 0x40a00 mV 1800"));

@@ -83,7 +83,7 @@ static void boot(unsigned variant) {
 }
 static void check(unsigned from) {
     const unsigned addr[]={0x40a00,0x44000,0x40400,0x40200,0x40600,0x40500};
-    const unsigned mv[]={1800,950,980,966,1350,1900};
+    const unsigned mv[]={1800,1000,980,966,1900,1350};
     for(unsigned i=0;i<18;i++) {
         struct sent *s=&sent[from+i]; unsigned reg=i%3;
         assert(s->addr==addr[i/3]+4*reg && s->data==(reg==0?mv[i/3]:reg==1?1:7));
@@ -100,7 +100,7 @@ int main(void) {
         /* Baseline M3 rail votes now match the reference: per rail mode(7),
          * then the requested mV, then enable (eighteen commands, not twelve). */
         const unsigned addr[]={0x44000,0x40a00,0x40400,0x40200,0x40500,0x40600};
-        const unsigned mv[]={950,1800,980,966,1900,1350};
+        const unsigned mv[]={1000,1800,980,966,1350,1900};
         for(unsigned i=0;i<18;i++) {
             unsigned reg=i%3;
             assert(sent[i].addr==addr[i/3]+4*(reg==0?2:(reg==1?0:1)));
@@ -117,7 +117,7 @@ int main(void) {
     assert(!wl5_report[3] && gpio_high==1 && nsent==36);
     {
         const unsigned addr[]={0x40a00,0x44000,0x40400,0x40200,0x40600,0x40500};
-        const unsigned mv[]={1800,950,980,966,1350,1900};
+        const unsigned mv[]={1800,1000,980,966,1900,1350};
         for(unsigned i=18;i<36;i++) {
             struct sent *s=&sent[i]; unsigned reg=(i-18)%3;
             assert(s->addr==addr[(i-18)/3]+4*reg);
@@ -171,7 +171,7 @@ def late_and_cycle():
     assert(t==0 && nrail<64);
     if(wl_rails_variant) {
         const unsigned a[]={0x40a00,0x44000,0x40400,0x40200,0x40600,0x40500};
-        const unsigned mv[]={1800,950,980,966,1350,1900};
+        const unsigned mv[]={1800,1000,980,966,1900,1350};
         unsigned i=nrail%18,reg=i%3;
         assert(addr==a[i/3]+reg*4 && data==(reg==0?mv[i/3]:reg==1?1:7));
         assert(strstr(last_log_line(),"rails begin"));

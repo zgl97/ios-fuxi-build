@@ -168,10 +168,13 @@ static void wlan_snapshot(void)
  *     chip_cfg@0 qcom,vdd-wlan-*-config (the node whose supported-ids is
  *     0x1103, this phone's chip; chip_cfg@1 belongs to the other variant)
  *     inside each regulator's live-DT min/max; addresses = cmd-db, checked
- *     against the OrangeFox dump first.  r702 corrected the two PA rails:
- *     vdd-wlan-rfa1 sits on smpg4 (1.9 V) and vdd-wlan-rfa2 on smpg6
- *     (1.35 V), the opposite of the chip_cfg@1 pairing this code used to
- *     apply.
+ *     against the OrangeFox dump first.  The two PA inputs come from the
+ *     supplies the same node names: vdd-wlan-rfa1-supply is phandle 0x303
+ *     (pm_v6g_s6, 1.9 V) and vdd-wlan-rfa2-supply is 0x301 (pm_v6g_s4,
+ *     1.35 V), which is also what pdc_init_table asks for (s6g 1900, s4g
+ *     1350).  r702 swapped the two, r703 hung before step 1 with that
+ *     table, and r704 restored this pairing; the only voltage this phone
+ *     changes is S4E 952 -> 966 mV (its own node asks for 0xebd70).
  *  3  WLAN_EN gpio80 = live DT cnss_wlan_en_active (gpio, pull-up, 16 mA,
  *     output high); 50 ms = pwrseq wcn7850 pwup_delay_ms.
  *  4  PHY rails ldoe1 880 mV / ldoe3 1200 mV = live DT vreg-0p9/vreg-1p2,
@@ -374,7 +377,7 @@ static int wl3_step(unsigned step)
   return (r[28] & 0x80000000u) ? 0 : 4;
  }
  case 2: { /* WCN rails in pwrseq order: s5g l15b s2g s4e s4g s6g */
-  static const uint16_t mv[6] = {950, 1800, 980, 966, 1900, 1350};
+  static const uint16_t mv[6] = {1000, 1800, 980, 966, 1350, 1900};
   static const uint8_t idx[6] = {4, 0, 2, 1, 3, 5};
   for (unsigned i = 0; i < 6; i++) {
    r[29 + i] = wl_vrm(r[20 + idx[i]], mv[i]);

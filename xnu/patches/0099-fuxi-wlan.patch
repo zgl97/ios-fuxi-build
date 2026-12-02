@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,5855 @@
+@@ -0,0 +1,5859 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -2842,11 +2842,11 @@
 +	const char *name;
 +} wl_rails[] = {
 +	{0, 0x40a00, 1800, "ldob15"},
-+	{4, 0x44000, 950, "smpg5"},
++	{4, 0x44000, 1000, "smpg5"},
 +	{2, 0x40400, 980, "smpg2"},
 +	{1, 0x40200, 966, "smpe4"},
-+	{5, 0x40600, 1350, "smpg6"},
-+	{3, 0x40500, 1900, "smpg4"},
++	{5, 0x40600, 1900, "smpg6"},
++	{3, 0x40500, 1350, "smpg4"},
 +};
 +
 +static int
@@ -5864,6 +5864,10 @@
 +	if (!PE_parse_boot_argn("fuxiwlan", &arg, sizeof(arg)) || arg <= 0) {
 +		return;
 +	}
++
++	/* Reached means the boot-arg was seen; if the log stops before this line the
++	 * stall is upstream of Wi-Fi entirely (r710 instrumentation). */
++	printf("FUXI WLAN: init entered arg %d\n", arg);
 +	unsigned limit = (arg == 1 || arg > (int)WL5_STEPS) ? WL5_STEPS : (unsigned)arg;
 +	wl_iova_configure();
 +	printf("FUXI WLAN: enabled (fuxiwlan=%d), WCN7850 power-up + PCIe0 + MHI firmware, limit %u\n",
@@ -5887,7 +5891,7 @@
 +#endif /* FUXI */
 --- a/bsd/dev/wlan.c
 +++ b/bsd/dev/wlan.c
-@@ -0,0 +1,572 @@
+@@ -0,0 +1,575 @@
 +/* Lane-wlan (milestone 1): read-only WCN7850 / PCIe0 / BT-UART snapshot on
 + * request 0x5c, value 0x574c ('WL'), index 1. Included from probe.c after
 + * gpu.c (uses probe_safe_rd32). No register writes of any kind.
@@ -6058,10 +6062,13 @@
 + *     chip_cfg@0 qcom,vdd-wlan-*-config (the node whose supported-ids is
 + *     0x1103, this phone's chip; chip_cfg@1 belongs to the other variant)
 + *     inside each regulator's live-DT min/max; addresses = cmd-db, checked
-+ *     against the OrangeFox dump first.  r702 corrected the two PA rails:
-+ *     vdd-wlan-rfa1 sits on smpg4 (1.9 V) and vdd-wlan-rfa2 on smpg6
-+ *     (1.35 V), the opposite of the chip_cfg@1 pairing this code used to
-+ *     apply.
++ *     against the OrangeFox dump first.  The two PA inputs come from the
++ *     supplies the same node names: vdd-wlan-rfa1-supply is phandle 0x303
++ *     (pm_v6g_s6, 1.9 V) and vdd-wlan-rfa2-supply is 0x301 (pm_v6g_s4,
++ *     1.35 V), which is also what pdc_init_table asks for (s6g 1900, s4g
++ *     1350).  r702 swapped the two, r703 hung before step 1 with that
++ *     table, and r704 restored this pairing; the only voltage this phone
++ *     changes is S4E 952 -> 966 mV (its own node asks for 0xebd70).
 + *  3  WLAN_EN gpio80 = live DT cnss_wlan_en_active (gpio, pull-up, 16 mA,
 + *     output high); 50 ms = pwrseq wcn7850 pwup_delay_ms.
 + *  4  PHY rails ldoe1 880 mV / ldoe3 1200 mV = live DT vreg-0p9/vreg-1p2,
@@ -6264,7 +6271,7 @@
 +  return (r[28] & 0x80000000u) ? 0 : 4;
 + }
 + case 2: { /* WCN rails in pwrseq order: s5g l15b s2g s4e s4g s6g */
-+  static const uint16_t mv[6] = {950, 1800, 980, 966, 1900, 1350};
++  static const uint16_t mv[6] = {1000, 1800, 980, 966, 1350, 1900};
 +  static const uint8_t idx[6] = {4, 0, 2, 1, 3, 5};
 +  for (unsigned i = 0; i < 6; i++) {
 +   r[29 + i] = wl_vrm(r[20 + idx[i]], mv[i]);
