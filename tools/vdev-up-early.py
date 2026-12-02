@@ -12,6 +12,12 @@ mac80211 reports association.  This patch sends WMI_VDEV_UP once, right before
 the first WMI management frame, and prints the firmware's answer.  If the
 completion event then appears, the firmware was gating management TX on the
 vdev being up.
+
+r698 killed that reading: the poke fired once, firmware took the command, and
+the frame still vanished -- and the normal path never ran at all (bss_info_
+changed only ever carried ASSOC with assoc=0).  r699 moves exactly one
+variable: the poke now carries aid 1 instead of 0, and the bssid is printed as
+six bytes because this platform's printf has no %pM.
 """
 
 import sys
@@ -29,7 +35,12 @@ MAC_NEW = (
     "\n"
     "\t\tdbg_up_n++;\n"
     "\t\tdbg_up_p.vdev_id = arvif->vdev_id;\n"
-    "\t\tdbg_up_p.aid = 0;\n"
+    # r699: the poke has always sent aid 0.  Firmware accepted the command
+    # (ret 0) and still dropped every management frame, so one variable moves:
+    # a plausible assoc id.  If the frame now reaches the air, the firmware
+    # gates TX on the vdev carrying a valid AID; if not, vdev state is not the
+    # gate at all and the next step is whether the chip can radiate at all.
+    "\t\tdbg_up_p.aid = 1;\n"
     "\t\tdbg_up_p.bssid = arvif->bssid;\n"
     "\t\tdbg_up_p.tx_bssid = NULL;\n"
     "\t\tdbg_up_ret = ath12k_wmi_vdev_up(ar, &dbg_up_p);\n"
@@ -42,10 +53,12 @@ MAC_NEW = (
     "\t\tif (!dbg_up_ret)\n"
     "\t\t\tarvif->is_up = true;\n"
     "\t\tath12k_info(ab,\n"
-    "\t\t\t    \"NWDIAG vdev up early after n %u isup %u started %u peers %u bssid %pM\\n\",\n"
+    "\t\t\t    \"NWDIAG vdev up early after n %u isup %u started %u peers %u bssid %02x:%02x:%02x:%02x:%02x:%02x\\n\",\n"
     "\t\t\t    dbg_up_n, (unsigned int)arvif->is_up,\n"
     "\t\t\t    (unsigned int)arvif->is_started,\n"
-    "\t\t\t    (unsigned int)ar->num_peers, arvif->bssid);\n"
+    "\t\t\t    (unsigned int)ar->num_peers,\n"
+    "\t\t\t    arvif->bssid[0], arvif->bssid[1], arvif->bssid[2],\n"
+    "\t\t\t    arvif->bssid[3], arvif->bssid[4], arvif->bssid[5]);\n"
     "\t}\n"
     "\n" + MAC_OLD
 )

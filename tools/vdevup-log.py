@@ -31,12 +31,23 @@ from pathlib import Path
 MARK = "NWDIAG vu vdev"
 
 WMI_OLD = "\tret = ath12k_wmi_cmd_send(wmi, skb, WMI_VDEV_UP_CMDID);\n"
+# r699: %pM is not implemented on this platform (it printed a pointer), so the
+# bssid comes out as six bytes.  bssid is a const u8 * and may be NULL on a
+# vendor path, hence the zeroed stand-in.
 WMI_NEW = (
     WMI_OLD
-    + "\tath12k_info(ar->ab,\n"
-    "\t\t    \"NWDIAG vu vdev %u aid %u bssid %pM txbss %d nontx %u ret %d\\n\",\n"
-    "\t\t    params->vdev_id, params->aid, params->bssid,\n"
-    "\t\t    params->tx_bssid ? 1 : 0, params->nontx_profile_idx, ret);\n"
+    + "\t{\n"
+    "\t\tconst u8 *dbg_b = params->bssid;\n"
+    "\t\tu8 dbg_z[6] = {};\n"
+    "\n"
+    "\t\tif (!dbg_b)\n"
+    "\t\t\tdbg_b = dbg_z;\n"
+    "\t\tath12k_info(ar->ab,\n"
+    "\t\t\t    \"NWDIAG vu vdev %u aid %u bssid %02x:%02x:%02x:%02x:%02x:%02x txbss %d nontx %u ret %d\\n\",\n"
+    "\t\t\t    params->vdev_id, params->aid,\n"
+    "\t\t\t    dbg_b[0], dbg_b[1], dbg_b[2], dbg_b[3], dbg_b[4], dbg_b[5],\n"
+    "\t\t\t    params->tx_bssid ? 1 : 0, params->nontx_profile_idx, ret);\n"
+    "\t}\n"
 )
 
 MAC_OLD = (
