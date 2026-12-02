@@ -28,11 +28,17 @@ MARK = "NWDIAG scanforce probes"
 
 ANCHOR = '\tcmd->n_probes = cpu_to_le32(arg->n_probes);\n'
 
-PATCH = '''\t/* r680/r683: firmware-driven broadcast probes, receive filter open. */
+PATCH = '''\t/* r680/r683: firmware-driven broadcast probes, receive filter open.
+\t * r701: n_probes must stay 0.  This driver has no probe-TLV writer, so a
+\t * nonzero count announces SSID TLVs that are never appended; the scan then
+\t * carries a truncated request and the silence that follows proves nothing.
+\t * With count 0 plus BCAST_PROBE the firmware builds the wildcard probe on
+\t * its own, which is the transmission this experiment wants to see.
+\t */
 \tcmd->scan_ctrl_flags |= cpu_to_le32(WMI_SCAN_ADD_BCAST_PROBE_REQ);
 \tcmd->scan_ctrl_flags |= cpu_to_le32(WMI_SCAN_FILTER_PROMISCUOS);
-\tcmd->n_probes = cpu_to_le32(2);
-\tath12k_info(ar->ab, "NWDIAG scanforce probes 2 bcast 1 flags 0x%x\\n",
+\tcmd->n_probes = cpu_to_le32(0);
+\tath12k_info(ar->ab, "NWDIAG scanforce probes 0 bcast 1 flags 0x%x\\n",
 \t\t    (u32)le32_to_cpu(cmd->scan_ctrl_flags));
 '''
 
