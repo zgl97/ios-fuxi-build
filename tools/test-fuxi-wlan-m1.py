@@ -279,6 +279,8 @@ static bool wl_variant_invalid = false;
 static bool wl_w12 = true;
 /* Set by the board layer when fuxiwifilinux=2; fuxi_wlan.c only reads it. */
 static bool wl_linux_stack = false;
+/* fuxiwifilinux=3 keeps the QMI lane first and hands over at step 28. */
+static bool wl_stack_late = false;
 
 /* ---- stack entry points (nw_abi.h); the board layer calls all three ------ */
 
@@ -801,7 +803,7 @@ test_selector(void)
     /* Out of range is refused with a message, not clamped. */
     reset_fixtures();
     attach_host();
-    boot_linux = "3";
+    boot_linux = "4";
     fuxi_wlan_board_init();
     assert(strstr(logbuf, "out of range"));
     assert(fuxi_wlan_board_table()->cfg_read == NULL);
@@ -873,7 +875,17 @@ test_selector(void)
     boot_linux = "2";
     fuxi_wlan_board_init();
     assert(wl_linux_stack);
-    assert(strstr(logbuf, "old W11-W15 lane skipped from step 28"));
+    assert(strstr(logbuf, "late handover 0"));
+    /* Variant 3 keeps the old lane's QMI conversation (CAP/BDF/regdb/INI/CFG/
+     * MODE) and only then hands the endpoint over, so fuxi_wlan.c's case 19
+     * must skip its early handover and case 28 must run the lane first. */
+    reset_fixtures();
+    attach_host();
+    boot_linux = "3";
+    fuxi_wlan_board_init();
+    assert(wl_linux_stack);
+    assert(wl_stack_late);
+    assert(strstr(logbuf, "late handover 1"));
     assert(strstr(logbuf, "board layer ready"));
 
     /* start() hands the endpoint to the stack exactly once, with the same two
