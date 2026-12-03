@@ -12,7 +12,7 @@ failure, so print both sides of the identity at the moment of the send:
     ab->num_radios        - how many radios the firmware reported
     cmd->vdev_id          - what goes on the wire
     cmd->desc_id          - the txmgmt id the completion must echo
-    idr_is_empty(txmgmt)  - whether any desc is still pending
+    idr_find(desc)        - whether this desc was still tracked at send time
 
 Read-only: nothing in the command changes.
 """
@@ -30,10 +30,10 @@ ANCHOR = (
 
 PROBE = (
     "\tath12k_info(ab,\n"
-    "\t\t    \"" + MARK + " pdev_idx %u num_radios %d cmd_vdev %u desc %u pending %d\\n\",\n"
+    "\t\t    \"" + MARK + " pdev_idx %u num_radios %d cmd_vdev %u desc %u tracked %d\\n\",\n"
     "\t\t    (unsigned)ar->pdev_idx, ab->num_radios,\n"
     "\t\t    le32_to_cpu(cmd->vdev_id), le32_to_cpu(cmd->desc_id),\n"
-    "\t\t    idr_is_empty(&ar->txmgmt_idr) ? 0 : 1);\n"
+    "\t\t    idr_find(&ar->txmgmt_idr, le32_to_cpu(cmd->desc_id)) ? 1 : 0);\n"
 )
 
 
