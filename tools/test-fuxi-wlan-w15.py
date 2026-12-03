@@ -92,7 +92,9 @@ PEER = PEER.replace('    if(msg==0x25) {', r'''
         const uint8_t *golden[]={golden0,golden1,golden2};
         const unsigned lengths[]={sizeof(golden0),sizeof(golden1),sizeof(golden2)};
         unsigned step=seen15++;
-        assert(step<3 && wl14_ready && m3_requests==1);
+        /* r721: INI/CFG/MODE no longer wait for a FW_READY indication, so do not
+         * require wl14_ready here; the requests must still follow one M3_INFO. */
+        assert(step<3 && m3_requests==1);
         assert(len==lengths[step] && !memcmp(q,golden[step],len));
         if(step==0){start_allocations=allocations;start_event=ne;fwready_ticks=sleeps;}
         if(step==1) {
@@ -226,6 +228,11 @@ int main(void) {
             assert(!error && wl_w11_ok && seen15==3);check_no_ce();
             if(inherited[i]==12)assert(!wl14_init_done);
             else assert(!wl14_board_valid);
+        } else if(inherited[i]==10 || inherited[i]==11) {
+            /* r721: an unanswered M3_INFO or a lone 0x21 indication is a bound
+             * ed wait, not a stop, so INI/CFG/MODE do run and the lane is ok. */
+            assert(!error && wl_w11_ok && seen15==3);
+            assert(strstr(logbuf,inherited[i]==10?"M3_INFO reply unanswered":"no FW_READY indication"));
         } else {assert(error && !wl_w11_ok && !seen15);}
         contain();
     }
