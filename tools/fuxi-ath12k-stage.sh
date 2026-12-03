@@ -634,6 +634,10 @@ python3 "$root/tools/tx-bank-log.py" "$DEST"
 python3 "$root/tools/txpower-log.py" "$DEST"
 python3 "$root/tools/rf-streams-log.py" "$DEST"
 python3 "$root/tools/mgmt-send-id-log.py" "$DEST"
+# r714: three links between "no name printed by fwreq" and "board data never
+# loaded" - the request advertises mem_ready, the firmware asks, the driver
+# fetches.  One line each.
+python3 "$root/tools/qmi-bdf-log.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
