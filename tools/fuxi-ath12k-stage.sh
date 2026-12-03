@@ -644,6 +644,7 @@ stage 'prepare.sh'
 # prepare.sh patches a file nothing reads.
 python3 "$root/tools/qmi-bdf-log.py" "$DEST"
 python3 "$root/tools/stack-entry-log.py" "$DEST"
+python3 "$root/tools/wmi-event-trace.py" "$DEST"
 echo "pinned=$(find "$DEST/out/pinned" -type l | wc -l | tr -d ' ') ath12k=$(find "$DEST/out/ath12k-src" -type l | wc -l | tr -d ' ') mac80211=$(find "$DEST/out/mac80211" -type l | wc -l | tr -d ' ') cfg80211=$(find "$DEST/out/cfg80211" -type l | wc -l | tr -d ' ')"
 
 
