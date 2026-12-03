@@ -631,6 +631,7 @@ python3 "$root/tools/vdevup-log.py" "$DEST"
 # for the first four frames.  A zero config on the bank in use means the
 # hardware has nothing to route the frame with - a silent drop, no completion.
 python3 "$root/tools/tx-bank-log.py" "$DEST"
+python3 "$root/tools/txpower-log.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
