@@ -1310,8 +1310,8 @@ fuxi_wlan_board_init(void)
 		return;
 	}
 	if (!wl_linux_variant) { return; }
-	if (wl_linux_variant > 2) {
-		printf("FUXI WLAN: L1 fuxiwifilinux %u out of range (0..2); ignore\n", wl_linux_variant);
+	if (wl_linux_variant > 3) {
+		printf("FUXI WLAN: L1 fuxiwifilinux %u out of range (0..3); ignore\n", wl_linux_variant);
 		return;
 	}
 	if (wl_variant_invalid || !wl_w12) {
@@ -1326,9 +1326,10 @@ fuxi_wlan_board_init(void)
 	 * lane is skipped from step 28 on, because both drive the same MHI/CE/HTC
 	 * queues and one conversation per boot is all the firmware allows.
 	 */
-	if (wl_linux_variant == 2) {
+	if (wl_linux_variant >= 2) {
 		wl_linux_stack = true;
-		printf("FUXI WLAN: L1 Linux stack owns MHI/CE/HTC; old W11-W15 lane skipped from step 28\n");
+		wl_stack_late = (wl_linux_variant >= 3);
+		printf("FUXI WLAN: L1 Linux stack variant %u, late handover %u (old lane keeps QMI first)\n", wl_linux_variant, wl_stack_late ? 1u : 0u);
 	}
 	printf("FUXI WLAN: L1 board layer ready (fuxiwifilinux=%u)\n", wl_linux_variant);
 }

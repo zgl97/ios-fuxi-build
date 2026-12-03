@@ -749,6 +749,11 @@ static bool wl_linux_stack;
  * W10 BHIe lane ever loaded AMSS. There is nothing left for fw_run to finish
  * and the old lane must not touch the shared BHI/BHIe registers afterwards. */
 static bool wl_linux_takeover;
+/* fuxiwifilinux=3: the old lane keeps the endpoint through its QMI
+ * conversation (CAP -> BDF -> regdb -> INI -> CFG -> MODE) and only then
+ * hands MHI/CE/HTC to the stack.  sheng has no WLFW code either, so its board
+ * data can only have been delivered by the lane that speaks QMI. */
+static bool wl_stack_late;
 static unsigned wl15_variant, wl16_variant, wl12_mlo_variant;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
@@ -5195,7 +5200,7 @@ wl5_step(unsigned s)
 		 * from PBL. The board table above is already built and the link is
 		 * trained, so this is the earliest safe point.
 		 */
-		if (wl_linux_stack) {
+		if (wl_linux_stack && !wl_stack_late) {
 			int started = fuxi_wlan_board_start();
 			if (started) { return started; }
 			wl_linux_takeover = true;
@@ -5481,6 +5486,18 @@ wl5_step(unsigned s)
 		/* fuxiwifilinux=2: the Linux stack took MHI/CE/HTC/QRTR through
 		 * nw_wifi_start() at the board layer. The old lane drives the same
 		 * endpoints, so it must not run -- one conversation per boot. */
+		if (!e && wl_linux_stack && wl_stack_late) {
+			/* The lane that can speak QMI (CAP/BDF/regdb/INI/CFG/MODE) runs
+			 * first; only an endpoint with board data is worth handing over. */
+			printf("FUXI WLAN: late lane: QMI BDF/INI/CFG/MODE before the stack\n");
+			int late = wl_w11_run();
+			if (late) { return late; }
+			printf("FUXI WLAN: late lane QMI complete; handing the endpoint to the stack\n");
+			int started_late = fuxi_wlan_board_start();
+			if (started_late) { return started_late; }
+			wl_linux_takeover = true;
+			return 0;
+		}
 		if (!e && wl_linux_stack) {
 			printf("FUXI WLAN: W10 AMSS EE reached; Linux stack owns MHI/CE/HTC; W11-W15 skipped\n");
 			/* The endpoint is in AMSS and no lane owns it yet: hand it to the
