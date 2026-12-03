@@ -85,7 +85,7 @@ static unsigned nr, ne, sleeps, frees, allocations;
 static int old_iova_arg;
 static bool old_iova_present;
 static int clock_arg, iboff_arg;
-static int aspm_arg, stop22_arg, keep_arg, qrtr_arg, mlo_arg, ltr_arg, chunk_arg;
+static int aspm_arg, stop22_arg, keep_arg, qrtr_arg, mlo_arg, ltr_arg, chunk_arg, b2_arg;
 static int fix_arg;
 static bool fix_present;
 static bool mlo_present;
@@ -126,6 +126,7 @@ static bool PE_parse_boot_argn(const char *name, void *out, int size) {
     if(!strcmp(name,"fuxiwlanfix")) { memcpy(out,&fix_arg,size); return fix_present; }
     if(!strcmp(name,"fuxiwlanltr")) { memcpy(out,&ltr_arg,size); return true; }
 if(!strcmp(name,"fuxiwlanchunk")) { memcpy(out,&chunk_arg,size); return true; }
+    if(!strcmp(name,"fuxiwlanb2")) { memcpy(out,&b2_arg,size); return true; }
     assert(!strcmp(name,"fuxiwlanoldiova"));
     if(old_iova_present) memcpy(out,&old_iova_arg,size);
     return old_iova_present;

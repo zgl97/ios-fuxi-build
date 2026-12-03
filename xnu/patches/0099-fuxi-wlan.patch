@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,5859 @@
+@@ -0,0 +1,5886 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -406,6 +406,7 @@
 + * comes 2,000 lines later, and a call without a prototype is implicitly
 + * int(void) — which then conflicts with the real void(void) definition. */
 +extern void fuxi_wlan_board_init(void);
++extern int wl_board_fw_get(const char *name, const uint8_t **data, size_t *size);
 +/* The stack's start/step/stop are reached through the board layer, because
 + * nw_abi.h is only visible where fuxi_wlan_board.c is included (end of file). */
 +extern int fuxi_wlan_board_start(void);
@@ -949,7 +950,8 @@
 +static struct wl_dma wl_ipcr;
 +/* W14 inputs are retained through keep/containment, including partial reads. */
 +static struct wl_dma wl14_regdb, wl14_bdf, wl14_m3;
-+static char wl14_bdf_name[65]; /* one extra byte detects XNU string truncation */
++static char wl14_bdf_name[65];
++static unsigned wl14_b2 = 1;	/* 1: board data from board-2.bin */
 +/* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
 + * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
 + * the report once, read-only, instead of only printing the addresses. */
@@ -1159,6 +1161,8 @@
 +			wl_variant_invalid = true;
 +			printf("FUXI WLAN: W14 invalid fuxiwlanbdf basename; refused\n");
 +		} else { printf("FUXI WLAN: W14 selected BDF %s (override fuxiwlanbdf; default unverified)\n", wl14_bdf_name); }
++		if (!PE_parse_boot_argn("fuxiwlanb2", &wl14_b2, sizeof(wl14_b2))) { wl14_b2 = 1; }
++		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 +	}
 +	wl_bhie_fired = wl_amss_reached = false;
 +	wl_linux_stack = false; /* set again by the board layer at step 19 */
@@ -4881,11 +4885,34 @@
 +
 +/* W14 uses ath12k v6.6 BSD-3-Clause-Clear EI field facts, credited above.
 + * File reads and codecs are original. No firmware bytes are built into XNU. */
++/* board.c owns the real picker (board-2.bin by PCI subsystem). The weak
++ * default keeps the host-side harnesses, which link this file without the
++ * board layer, compilable. */
++__attribute__((weak)) int
++wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
++{
++	(void)name; (void)data; (void)size;
++	return 1;
++}
++
 +static int
 +wl14_read(const char *name, struct wl_dma *d, unsigned limit, unsigned *size)
 +{
 +	char path[128]; vnode_t vp = NULL; vfs_context_t ctx = vfs_context_kernel();
 +	if (!wl14_basename(name)) { return wl_w11_fail("W14 invalid firmware basename"); }
++	/* "board.bin" is not a file on this board: the board layer picks the
++	 * matching entry out of board-2.bin by PCI subsystem. Ask it first and
++	 * fall back to the staged file only when it has nothing for the endpoint. */
++	if (!strcmp(name, "board.bin")) {
++		const uint8_t *src = NULL; size_t bytes = 0;
++		if (!wl_board_fw_get(name, &src, &bytes) && src && bytes && bytes <= limit) {
++			if (d->va || wl_dma_alloc(d, (unsigned)bytes)) { return 1; }
++			memcpy((void *)d->va, src, bytes);
++			*size = (unsigned)bytes;
++			printf("FUXI WLAN: W14 board source %s bytes %u from board-2\n", name, *size);
++			return 0;
++		}
++	}
 +	snprintf(path, sizeof(path), "/usr/local/share/fuxi/wlan/%s", name);
 +	int e = vnode_open(path, FREAD | O_NOFOLLOW | O_NONBLOCK, 0, 0, &vp, ctx);
 +	if (e) {
@@ -5017,7 +5044,7 @@
 +		    (wl_fix_bits & WLFIX_BDFID) ? "; fix bdfid -> file_id 0xff" : "");
 +	}
 +	if (wl14_download("regdb_xiaomi.bin", &wl14_regdb, WL14_REGDB) ||
-+	    wl14_download(wl14_bdf_name, &wl14_bdf, WL14_BDF)) { return 1; }
++	    wl14_download(wl14_b2 ? "board.bin" : wl14_bdf_name, &wl14_bdf, WL14_BDF)) { return 1; }
 +	unsigned size = 0;
 +	if (wl14_read("m3.bin", &wl14_m3, WL14_M3_MAX, &size)) { return 1; }
 +	/* Clean after reading, before NC conversion and mapping/publication.
@@ -7412,7 +7439,7 @@
 +	return 1;
 +}
 +
-+static int
++int
 +wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
 +{
 +	if (!name || !data || !size) { return 1; }

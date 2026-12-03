@@ -940,7 +940,7 @@ wl_b2_select(const uint8_t *c, size_t bytes, uint16_t sv, uint16_t sd, unsigned 
 	return 1;
 }
 
-static int
+int
 wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
 {
 	if (!name || !data || !size) { return 1; }
