@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,5917 @@
+@@ -0,0 +1,5918 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -4835,7 +4835,13 @@
 +		printf("FUXI WLAN: W12 phy cap fallback num_phy 2 (timeout 10000 ms)\n");
 +		return 0; /* ath12k_qmi_phy_cap_send is optional; transport faults are fatal above. */
 +	}
-+	printf("FUXI WLAN: %s timeout %s (10000 ms); contain, no retry\n", wl_w15 && wl12_stage >= WL15_INI ? "W15" : "W12", stage);static int
++	printf("FUXI WLAN: %s timeout %s (10000 ms); contain, no retry\n", wl_w15 && wl12_stage >= WL15_INI ? "W15" : "W12", stage);
++	if (wl_w15 && wl12_stage == WL15_MODE) { wl15_timeout_snapshot(); }
++	if (wl12_stage == WL12_RESPOND) { wl13_respond_diagnostics(); }
++	return wl_w11_fail(stage);
++}
++
++static int
 +wl12_wait_opt(unsigned what, unsigned limit_ms, const char *stage)
 +{
 +	/* r721: acking a request and answering it are different things. The
@@ -4849,11 +4855,6 @@
 +	}
 +	printf("FUXI WLAN: %s unanswered after %u ms; continue (firmware does not use it)\n", stage, limit_ms);
 +	return 2;
-+}
-+
-+	if (wl_w15 && wl12_stage == WL15_MODE) { wl15_timeout_snapshot(); }
-+	if (wl12_stage == WL12_RESPOND) { wl13_respond_diagnostics(); }
-+	return wl_w11_fail(stage);
 +}
 +
 +/* Extend only invalid leaves in the preallocated owned 256-MiB pool. Never
