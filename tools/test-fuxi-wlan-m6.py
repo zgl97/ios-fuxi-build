@@ -131,6 +131,12 @@ if(!strcmp(name,"fuxiwlanchunk")) { memcpy(out,&chunk_arg,size); return true; }
     if(old_iova_present) memcpy(out,&old_iova_arg,size);
     return old_iova_present;
 }
+/* The board layer (fuxi_wlan_board.c) is not part of this harness TU; the real
+ * picker lives there, so give the quoted driver a stub to bind against. */
+int wl_board_fw_get(const char *name, const uint8_t **data, size_t *size) {
+    (void)name; (void)data; (void)size;
+    return 1;
+}
 /* String API uses the same synthetic argument source, without numeric coercion. */
 static bool PE_parse_boot_arg_str(const char *name, char *out, int size) {
     return PE_parse_boot_argn(name, out, size);

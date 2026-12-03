@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,5886 @@
+@@ -0,0 +1,5876 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -4885,16 +4885,6 @@
 +
 +/* W14 uses ath12k v6.6 BSD-3-Clause-Clear EI field facts, credited above.
 + * File reads and codecs are original. No firmware bytes are built into XNU. */
-+/* board.c owns the real picker (board-2.bin by PCI subsystem). The weak
-+ * default keeps the host-side harnesses, which link this file without the
-+ * board layer, compilable. */
-+__attribute__((weak)) int
-+wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
-+{
-+	(void)name; (void)data; (void)size;
-+	return 1;
-+}
-+
 +static int
 +wl14_read(const char *name, struct wl_dma *d, unsigned limit, unsigned *size)
 +{

@@ -4853,16 +4853,6 @@ wl12_map_target(struct wl_dma *d)
 
 /* W14 uses ath12k v6.6 BSD-3-Clause-Clear EI field facts, credited above.
  * File reads and codecs are original. No firmware bytes are built into XNU. */
-/* board.c owns the real picker (board-2.bin by PCI subsystem). The weak
- * default keeps the host-side harnesses, which link this file without the
- * board layer, compilable. */
-__attribute__((weak)) int
-wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
-{
-	(void)name; (void)data; (void)size;
-	return 1;
-}
-
 static int
 wl14_read(const char *name, struct wl_dma *d, unsigned limit, unsigned *size)
 {
