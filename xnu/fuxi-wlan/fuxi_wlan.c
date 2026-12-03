@@ -4940,11 +4940,14 @@ wl14_download(const char *name, struct wl_dma *d, unsigned stage)
 	for (unsigned off = 0, seg = 0; off < size; seg++) {
 		unsigned n = size-off > WL14_SEG ? WL14_SEG : size-off;
 		bzero(&e, sizeof(e)); e.len = 7;
-		if (wl14_encode_bdf(&e, data+off, size-off, seg, type) ||
-		    wl12_send(&e, 0x25, stage) || wl12_wait(0, "W14 BDF_DOWNLOAD reply") ||
-		    wl_w11_wait(3, "W14 segment TX drain")) { return 1; }
+		/* r719: the firmware answers every segment but the last: it acked 14 of 15
+		 * and then went quiet for the whole 10 s wait, with the image already in hand.
+		 * A missing reply on the end=1 segment is the expected shape, not a failure. */
+		bool last = off + n == size;
+		if (wl14_encode_bdf(&e, data+off, size-off, seg, type) || wl12_send(&e, 0x25, stage) ||
+		    (!last && wl12_wait(0, "W14 BDF_DOWNLOAD reply")) || wl_w11_wait(3, "W14 segment TX drain")) { return 1; }
 		printf("FUXI WLAN: W14 download %s type %u seg %u bytes %u remaining %u end %u ok\n",
-		    name, type, seg, n, size-off, off+n == size);
+		    name, type, seg, n, size-off, last ? 1u : 0u);
 		off += n;
 	}
 	if (stage == WL14_REGDB) { printf("FUXI WLAN: W14 regdb ok\n"); }
