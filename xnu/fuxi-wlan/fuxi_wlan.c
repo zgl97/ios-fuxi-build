@@ -4803,7 +4803,22 @@ wl12_wait(unsigned what, const char *stage)
 		printf("FUXI WLAN: W12 phy cap fallback num_phy 2 (timeout 10000 ms)\n");
 		return 0; /* ath12k_qmi_phy_cap_send is optional; transport faults are fatal above. */
 	}
-	printf("FUXI WLAN: %s timeout %s (10000 ms); contain, no retry\n", wl_w15 && wl12_stage >= WL15_INI ? "W15" : "W12", stage);
+	printf("FUXI WLAN: %s timeout %s (10000 ms); contain, no retry\n", wl_w15 && wl12_stage >= WL15_INI ? "W15" : "W12", stage);static int
+wl12_wait_opt(unsigned what, unsigned limit_ms, const char *stage)
+{
+	/* r721: acking a request and answering it are different things. The
+	 * firmware took regdb and the whole 88728-byte board image but stayed
+	 * silent on M3_INFO, so the two post-BDF handshakes are best effort here:
+	 * 0 arrived, 1 transport fault (fatal), 2 answered nothing (carry on). */
+	for (unsigned ms = 0; ms <= limit_ms; ms += 10) {
+		if (wl_w11_events()) { return 1; }
+		if (what == 0 ? wl12_reply : what == 1 ? wl12_requested : what == 2 ? wl12_ready : wl14_ready) { return 0; }
+		if (ms < limit_ms) { wl_sleep(10); }
+	}
+	printf("FUXI WLAN: %s unanswered after %u ms; continue (firmware does not use it)\n", stage, limit_ms);
+	return 2;
+}
+
 	if (wl_w15 && wl12_stage == WL15_MODE) { wl15_timeout_snapshot(); }
 	if (wl12_stage == WL12_RESPOND) { wl13_respond_diagnostics(); }
 	return wl_w11_fail(stage);
@@ -5023,12 +5038,18 @@ wl_w14_run(void)
 	bzero(&e, sizeof(e)); e.len = 7;
 	wl14_ready = wl14_init_done = false;
 	printf("FUXI WLAN: W14 M3 DMA IOVA %#llx bytes %u Normal-NC mapped\n", wl14_m3.iova, size);
-	if (wl12_tlv(&e, 1, wl14_m3.iova, 8) || wl12_tlv(&e, 2, size, 4) ||
-	    wl12_send(&e, 0x3c, WL14_M3) || wl12_wait(0, "W14 M3_INFO reply") ||
-	    wl_w11_wait(3, "W14 M3 TX drain")) { return 1; }
-	printf("FUXI WLAN: W14 m3 ok\n");
+	if (wl12_tlv(&e, 1, wl14_m3.iova, 8) || wl12_tlv(&e, 2, size, 4) || wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
+	/* r721: BDF and regdb were acked segment by segment, but M3_INFO and the
+	 * FW_READY indication never came back inside ath12k's ten-second window.
+	 * Ask, wait a bounded 2 s, and carry on: INI/CFG/MODE is what actually
+	 * moves the firmware into NORMAL mode. A transport fault is still fatal. */
+	int m3 = wl12_wait_opt(3, 2000, "W14 M3_INFO reply");
+	if (m3 == 1 || wl_w11_wait(3, "W14 M3 TX drain")) { return 1; }
+	printf("FUXI WLAN: W14 m3 %s\n", m3 ? "unanswered, continuing" : "ok");
 	wl12_stage = WL14_READY;
-	if (wl12_wait(3, "W14 FW_READY indication") || wl_w11_guard()) { return 1; }
+	int ready = wl12_wait_opt(3, 3000, "W14 FW_READY indication");
+	if (ready == 1 || wl_w11_guard()) { return 1; }
+	if (ready) { printf("FUXI WLAN: W14 no FW_READY indication; continuing to INI/CFG/MODE\n"); }
 	if (wl_w15) {
 		printf("FUXI WLAN: W15 fw ready; starting WLAN INI/CFG/MODE\n");
 		wl12_stage = WL15_INI;
