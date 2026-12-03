@@ -3943,6 +3943,15 @@ wl_w11_wait(unsigned what, const char *stage)
 	return 2;
 }
 
+/* r726: draining the completion ring is bookkeeping, not a prerequisite. r725
+ * showed a 2000 ms drain timeout aborting step 28 with the frame already in
+ * the firmware's hands, so only the transport fault code is fatal here. */
+static int
+wl_w11_drain(const char *stage)
+{
+	return wl_w11_wait(3, stage) == 1 ? 1 : 0;
+}
+
 static int
 wl_w11_command(unsigned ch, unsigned opcode)
 {
@@ -4961,7 +4970,7 @@ wl14_download(const char *name, struct wl_dma *d, unsigned stage)
 		 * A missing reply on the end=1 segment is the expected shape, not a failure. */
 		bool last = off + n == size;
 		if (wl14_encode_bdf(&e, data+off, size-off, seg, type) || wl12_send(&e, 0x25, stage) ||
-		    (!last && wl12_wait(0, "W14 BDF_DOWNLOAD reply")) || wl_w11_wait(3, "W14 segment TX drain")) { return 1; }
+		    (!last && wl12_wait(0, "W14 BDF_DOWNLOAD reply")) || wl_w11_drain("W14 segment TX drain")) { return 1; }
 		printf("FUXI WLAN: W14 download %s type %u seg %u bytes %u remaining %u end %u ok\n",
 		    name, type, seg, n, size-off, last ? 1u : 0u);
 		off += n;
@@ -4983,12 +4992,12 @@ wl_w15_run(void)
 	 * Matches upstream v6.12 qmi.c:3557-3558, which sends 1. */
 	printf("FUXI WLAN: W15 wlan ini enable_fwlog 1\n");
 	if (wl12_tlv(&e, 0x10, 1, 1) || wl12_send(&e, 0x2f, WL15_INI) ||
-	    wl12_wait(0, "WLAN_INI reply") || wl_w11_wait(3, "W15 INI TX drain")) { return 1; }
+	    wl12_wait(0, "WLAN_INI reply") || wl_w11_drain("W15 INI TX drain")) { return 1; }
 	printf("FUXI WLAN: W15 wlan ini ok\n");
 	bzero(&e, sizeof(e)); e.len = 7;
 	printf("FUXI WLAN: W15 wlan cfg host WIN target CE 9 service map 14 shadow v3 %u\n", wl15_variant ? 0 : 36);
 	if (wl15_encode_cfg(&e) || wl12_send(&e, 0x23, WL15_CFG) ||
-	    wl12_wait(0, "WLAN_CFG reply") || wl_w11_wait(3, "W15 CFG TX drain")) { return 1; }
+	    wl12_wait(0, "WLAN_CFG reply") || wl_w11_drain("W15 CFG TX drain")) { return 1; }
 	printf("FUXI WLAN: W15 wlan cfg ok\n");
 	wl16_snapshot("CFG reply/before MODE");
 	if (wl16_redrive) {
@@ -5002,7 +5011,7 @@ wl_w15_run(void)
 	if (wl12_tlv(&e, 1, 0, 4) || wl12_tlv(&e, 0x10, 0, 1) ||
 	    wl_rails_on(2, "late before WLAN_MODE") ||
 	    wl12_send(&e, 0x22, WL15_MODE) || wl12_wait(0, "WLAN_MODE reply") ||
-	    wl_w11_wait(3, "W15 MODE TX drain") || wl_w11_guard()) { return 1; }
+	    wl_w11_drain("W15 MODE TX drain") || wl_w11_guard()) { return 1; }
 	printf("FUXI WLAN: W15 wlan mode normal ok; stop before CE/HTC\n");
 	wl16_snapshot("MODE reply");
 	wl12_stage = WL15_OBSERVE;
@@ -5045,7 +5054,12 @@ wl_w14_run(void)
 	 * Ask, wait a bounded 2 s, and carry on: INI/CFG/MODE is what actually
 	 * moves the firmware into NORMAL mode. A transport fault is still fatal. */
 	int m3 = wl12_wait_opt(3, 2000, "W14 M3_INFO reply");
-	if (m3 == 1 || wl_w11_wait(3, "W14 M3 TX drain")) { return 1; }
+	if (m3 == 1) { return 1; }
+	/* r726: the completion ring going idle is not a prerequisite — r725 timed
+	 * out here at 2000 ms and took step 28 with it, before INI/CFG/MODE could
+	 * ever be sent. A transport fault (1) stays fatal, an idle ring (2) does
+	 * not: the record was already handed to the firmware either way. */
+	if (wl_w11_drain("W14 M3 TX drain") == 1) { return 1; }
 	printf("FUXI WLAN: W14 m3 %s\n", m3 ? "unanswered, continuing" : "ok");
 	wl12_stage = WL14_READY;
 	int ready = wl12_wait_opt(3, 3000, "W14 FW_READY indication");
@@ -5148,7 +5162,7 @@ wl_w12_run(void)
 	    wl_w11_wait(3, "W12 TX completion drain")) { return 1; }
 	if (wl_w14) {
 		if (wl_w14_run()) { return 1; }
-		if (wl_w11_events() || wl_w11_wait(3, "W14 final TX drain") || wl_w11_guard()) { return 1; }
+		if (wl_w11_events() || wl_w11_drain("W14 final TX drain") || wl_w11_guard()) { return 1; }
 		wl_w11_ok = true;
 		printf("FUXI WLAN: %s complete; %s\n", wl_w15 ? "W15" : "W14", wl_keep ? "keep requested, DMA/channels/wake retained (polling ended)" : "stop/contain");
 		return 0;
