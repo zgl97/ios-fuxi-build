@@ -26,6 +26,7 @@ PATCH = ROOT / 'xnu/patches/0099-fuxi-wlan.patch'
 SOURCES = [
     ('bsd/dev/fuxi_wlan.c', ROOT / 'xnu/fuxi-wlan/fuxi_wlan.c'),
     ('bsd/dev/wlan.c', ROOT / 'shim/fuxi-probe/wlan.c'),
+    ('bsd/dev/fuxi_wlan_board.c', ROOT / 'xnu/fuxi-wlan/fuxi_wlan_board.c'),
 ]
 HUNK = re.compile(r'^@@ -0,0 \+1,(\d+) @@$')
 
