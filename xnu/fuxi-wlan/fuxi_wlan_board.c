@@ -946,6 +946,18 @@ wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
 	if (!name || !data || !size) { return 1; }
 	char want[32];
 	strlcpy(want, wl_board_basename(name), sizeof(want));
+	/* The stack names its own firmware. Print what actually arrives, once per
+	 * distinct name, so the board-data path can be judged from one boot. */
+	{
+		static char seen[8][32];
+		static unsigned nseen;
+		bool dup = false;
+		for (unsigned i = 0; i < nseen; i++) { if (!strcmp(seen[i], want)) { dup = true; } }
+		if (!dup && nseen < 8) {
+			strlcpy(seen[nseen++], want, sizeof(seen[0]));
+			printf("FUXI WLAN: L1 fwreq %s\n", want);
+		}
+	}
 	const char *staged = wl_board_fw_staged(want);
 	if (!strcmp(want, "board.bin")) {
 		static const uint8_t *b2;
