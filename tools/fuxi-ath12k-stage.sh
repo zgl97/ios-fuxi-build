@@ -634,14 +634,15 @@ python3 "$root/tools/tx-bank-log.py" "$DEST"
 python3 "$root/tools/txpower-log.py" "$DEST"
 python3 "$root/tools/rf-streams-log.py" "$DEST"
 python3 "$root/tools/mgmt-send-id-log.py" "$DEST"
-# r714: three links between "no name printed by fwreq" and "board data never
-# loaded" - the request advertises mem_ready, the firmware asks, the driver
-# fetches.  One line each.
-python3 "$root/tools/qmi-bdf-log.py" "$DEST"
 NW_SKIP_SOURCE_LOCK=1 python3 "$DEST/tools/fetch-sources.py" --check
 
 stage 'prepare.sh'
 (cd "$DEST" && NW_SKIP_SOURCE_LOCK=1 bash tools/prepare.sh)
+# r714: the QMI probes must land on the *prepared* copy.  9999-stage-ath12k.sh
+# maps out/ath12k-src/qmi.c to bsd/fuxi_ath12k/out/ath12k-src/fxa_qmi.c and the
+# build compiles that, never deps/linux/.../ath12k/qmi.c, so patching before
+# prepare.sh patches a file nothing reads.
+python3 "$root/tools/qmi-bdf-log.py" "$DEST"
 echo "pinned=$(find "$DEST/out/pinned" -type l | wc -l | tr -d ' ') ath12k=$(find "$DEST/out/ath12k-src" -type l | wc -l | tr -d ' ') mac80211=$(find "$DEST/out/mac80211" -type l | wc -l | tr -d ' ') cfg80211=$(find "$DEST/out/cfg80211" -type l | wc -l | tr -d ' ')"
 
 

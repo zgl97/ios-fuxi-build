@@ -53,8 +53,14 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: qmi-bdf-log.py <Ath12kWifi-root>")
 
-    path = (Path(sys.argv[1]) /
-            "deps/linux/drivers/net/wireless/ath/ath12k/qmi.c")
+    # The compiled file is the prepared copy: 9999-stage-ath12k.sh maps
+    # out/ath12k-src/qmi.c to bsd/fuxi_ath12k/out/ath12k-src/fxa_qmi.c and the
+    # build never sees the deps/linux path.  Keep the fallback for the case
+    # where this runs before tools/prepare.sh.
+    root = Path(sys.argv[1])
+    path = root / "out/ath12k-src/qmi.c"
+    if not path.exists():
+        path = (root / "deps/linux/drivers/net/wireless/ath/ath12k/qmi.c")
     src = path.read_text()
 
     if MARK in src:
