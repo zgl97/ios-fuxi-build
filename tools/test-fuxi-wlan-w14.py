@@ -141,16 +141,20 @@ int main(void) {
     boot14(21,true);{int e=finish_step();if(e)fprintf(stderr,"%s",logbuf);assert(!e && wl_w11_ok && wl14_ready && strstr(logbuf,"no board id (OTP unset)"));}
     {unsigned before=ne;wl_finish(28);assert(ne==before && !frees);contain();}
     boot14(0,false);assert(!finish_step());wl_finish(28);assert(frees==allocations);dev_on=false;
-    for(unsigned c=1;c<=26;c++) {
-        if(c==8||c==12||c==21)continue;
+    /* r721: silence on M3_INFO, or a FW_READY indication that never arrives,
+     * is a bounded wait now, not an abort: say so and go on to INI/CFG/MODE. */
+    boot14(10,true);{int e=finish_step();if(e)fprintf(stderr,"%s",logbuf);assert(strstr(logbuf,"M3_INFO reply unanswered"));}
+    fail_nth_alloc=0;cache_drop=false;contain();
+    boot14(11,true);{int e=finish_step();if(e)fprintf(stderr,"%s",logbuf);assert(!wl14_ready && strstr(logbuf,"no FW_READY indication"));}
+    fail_nth_alloc=0;cache_drop=false;contain();    for(unsigned c=1;c<=26;c++) {
+        if(c==8||c==10||c==11||c==12||c==21)continue;
         boot14(c,true);unsigned ticks=sleeps;int e=finish_step();
         if(!e)fprintf(stderr,"unexpected success case %u\n",c);assert(e && !wl_w11_ok && sleeps-ticks<23000);
         if(c<=3)assert(strstr(logbuf,"missing/unreadable file"));
         if(c==1)assert(!dl[0] && !dl[1]);
         if(c==2)assert(dl[0]==2 && !dl[1]);
         if(c==3)assert(dl[1]==4 && !m3_requests && strstr(logbuf,"m3.bin"));
-        if(c==6 || c==10 || c==11)assert(strstr(logbuf,"timeout"));
-        if(c==11)assert(!wl14_ready); /* ath11k 0x21 alone is insufficient */
+        if(c==6)assert(strstr(logbuf,"timeout"));
         fail_nth_alloc=0;cache_drop=false;contain();
     }
     /* Published M3 allocation remains owned on failed containment. */
