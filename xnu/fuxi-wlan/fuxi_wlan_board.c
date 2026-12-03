@@ -811,6 +811,135 @@ wl_board_fw_load(const char *staged, uint8_t **data, size_t *size)
 	return 0;
 }
 
+/*
+ * board-2.bin selection.
+ *
+ * The stack asks for board.bin and, on a container setup, expects the loader to
+ * have picked the entry this endpoint keys. sheng lets ath12k do exactly that
+ * (hw.h:76-82 lists board-2.bin, board.bin, amss.bin, m3.bin). fuxi shipped a
+ * fixed file instead, sliced by hand from the container; for 0x17cb:0x1107 the
+ * container carries five images and none of them is that slice, so the choice
+ * was never actually the endpoint's.
+ *
+ * Entry layout as stored in board-2.bin: u32 size, u32 reserved, u32 desc_len,
+ * desc bytes ("bus=pci,vendor=..,subsystem-device=..,qmi-chip-id=..,
+ * qmi-board-id=.."), then tag bytes, then the board image itself, which is a
+ * 32-bit ELF whose headers carry the exact image length.
+ */
+#define WL_B2_DESC_MAX		192
+#define WL_B2_ELF_SCAN		8192
+
+static uint32_t
+wl_b2_le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+	    ((uint32_t)p[3] << 24);
+}
+
+static uint16_t
+wl_b2_le16(const uint8_t *p)
+{
+	return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static size_t
+wl_b2_elf_tail(const uint8_t *elf, size_t avail)
+{
+	if (avail < 52 || elf[0] != 0x7f || elf[1] != 'E' || elf[2] != 'L' || elf[3] != 'F') { return 0; }
+	size_t end = 0;
+	if (elf[4] == 1) {
+		uint32_t shoff = wl_b2_le32(elf + 0x20);
+		uint32_t phoff = wl_b2_le32(elf + 0x1c);
+		uint16_t shent = wl_b2_le16(elf + 0x2e), shnum = wl_b2_le16(elf + 0x30);
+		uint16_t phent = wl_b2_le16(elf + 0x2a), phnum = wl_b2_le16(elf + 0x2c);
+		if (shoff && shnum) { end = (size_t)shoff + (size_t)shnum * shent; }
+		if (phoff && phnum) { size_t t = (size_t)phoff + (size_t)phnum * phent; if (t > end) { end = t; } }
+		for (unsigned i = 0; i < shnum && end; i++) {
+			if ((size_t)shoff + (size_t)i * shent + 0x18 > avail) { break; }
+			const uint8_t *sh = elf + shoff + (size_t)i * shent;
+
+			size_t off = wl_b2_le32(sh + 0x10), len = wl_b2_le32(sh + 0x14);
+			if (off + len > end) { end = off + len; }
+		}
+	} else if (elf[4] == 2) {
+		uint32_t shoff = wl_b2_le32(elf + 0x28);
+		uint32_t phoff = wl_b2_le32(elf + 0x20);
+		uint16_t shent = wl_b2_le16(elf + 0x3a), shnum = wl_b2_le16(elf + 0x3c);
+		uint16_t phent = wl_b2_le16(elf + 0x36), phnum = wl_b2_le16(elf + 0x38);
+		if (shoff && shnum) { end = (size_t)shoff + (size_t)shnum * shent; }
+		if (phoff && phnum) { size_t t = (size_t)phoff + (size_t)phnum * phent; if (t > end) { end = t; } }
+	}
+	if (end == 0 || end > avail) { return 0; }
+	return end;
+}
+
+/*
+ * Pick the entry whose descriptor matches this endpoint's subsystem pair.
+ * prefer_id is the QMI board id when CAP reports one; otherwise the container's
+ * generic 255 entry is the fallback ath12k itself uses.
+ */
+static int
+wl_b2_select(const uint8_t *c, size_t bytes, uint16_t sv, uint16_t sd, unsigned prefer_id,
+    const uint8_t **out, size_t *out_size, const char **out_desc, size_t *out_desc_len)
+{
+	if (!c || bytes < 4096) { return 1; }
+	char needle[WL_B2_DESC_MAX];
+	int nlen = snprintf(needle, sizeof(needle),
+	    "bus=pci,vendor=17cb,device=1107,subsystem-vendor=%x,subsystem-device=%x", sv, sd);
+	if (nlen <= 0 || (size_t)nlen >= sizeof(needle)) { return 1; }
+
+	const uint8_t *fallback = NULL, *generic = NULL;
+	size_t fallback_size = 0, generic_size = 0;
+	const char *fallback_desc = NULL, *generic_desc = NULL;
+	size_t fallback_len = 0, generic_len = 0;
+
+	for (size_t i = 0; i + 8 <= bytes; i++) {
+		if (c[i] != 'b' || memcmp(c + i, "bus=pci,", 8)) { continue; }
+		if (i < 4) { continue; }
+		uint32_t dlen = wl_b2_le32(c + i - 4);
+		if (!dlen || dlen > WL_B2_DESC_MAX || i + dlen > bytes) { continue; }
+		if ((size_t)nlen > dlen || memcmp(c + i, needle, (size_t)nlen)) { continue; }
+		const char *desc = (const char *)(c + i);
+		unsigned bid = ~0u;
+		for (uint32_t k = 0; k + 13 <= dlen; k++) {
+			if (!memcmp(desc + k, "qmi-board-id=", 13)) {
+				unsigned v = 0;
+				for (uint32_t j = k + 13; j < dlen && desc[j] >= '0' && desc[j] <= '9'; j++) {
+					v = v * 10 + (unsigned)(desc[j] - '0');
+				}
+				bid = v;
+				break;
+			}
+		}
+		size_t at = 0;
+		for (size_t k = i + dlen; k + 4 < bytes && k < i + dlen + WL_B2_ELF_SCAN; k++) {
+			if (c[k] == 0x7f && !memcmp(c + k, "\x7f" "ELF", 4)) { at = k; break; }
+		}
+		if (!at) { continue; }
+		size_t size = wl_b2_elf_tail(c + at, bytes - at);
+		if (!size) { continue; }
+		if (bid == prefer_id) {
+			*out = c + at; *out_size = size; *out_desc = desc; *out_desc_len = dlen;
+			return 0;
+		}
+		if (bid == 255 && !generic) {
+			generic = c + at; generic_size = size; generic_desc = desc; generic_len = dlen;
+		}
+		if (!fallback) {
+			fallback = c + at; fallback_size = size; fallback_desc = desc; fallback_len = dlen;
+		}
+	}
+	if (generic) {
+		*out = generic; *out_size = generic_size; *out_desc = generic_desc; *out_desc_len = generic_len;
+		return 0;
+	}
+	if (fallback) {
+		*out = fallback; *out_size = fallback_size; *out_desc = fallback_desc; *out_desc_len = fallback_len;
+		return 0;
+	}
+	return 1;
+}
+
 static int
 wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
 {
@@ -818,6 +947,36 @@ wl_board_fw_get(const char *name, const uint8_t **data, size_t *size)
 	char want[32];
 	strlcpy(want, wl_board_basename(name), sizeof(want));
 	const char *staged = wl_board_fw_staged(want);
+	if (!strcmp(want, "board.bin")) {
+		static const uint8_t *b2;
+		static size_t b2_bytes;
+		static bool b2_tried;
+		if (!b2_tried) {
+			uint8_t *cbuf = NULL;
+			size_t clen = 0;
+			b2_tried = true;
+			if (!wl_board_fw_load("board-2.bin", &cbuf, &clen)) { b2 = cbuf; b2_bytes = clen; }
+		}
+		uint32_t sub = 0;
+		const uint8_t *picked = NULL;
+		size_t picked_size = 0;
+		const char *picked_desc = NULL;
+		size_t picked_len = 0;
+		if (b2 && !wl_board_cfg_read(0x2c, 4, &sub) && sub && sub != ~0u &&
+		    !wl_b2_select(b2, b2_bytes, (uint16_t)(sub & 0xffffu), (uint16_t)(sub >> 16),
+		    255, &picked, &picked_size, &picked_desc, &picked_len)) {
+			char shown[WL_B2_DESC_MAX];
+			size_t copy = picked_len < sizeof(shown) - 1 ? picked_len : sizeof(shown) - 1;
+			memcpy(shown, picked_desc, copy);
+			shown[copy] = 0;
+			printf("FUXI WLAN: L1 board-2 picked %s (%lu bytes elf) for %#x:%#x\n",
+			    shown, (unsigned long)picked_size, sub & 0xffffu, sub >> 16);
+			*data = picked;
+			*size = picked_size;
+			return 0;
+		}
+		printf("FUXI WLAN: L1 board-2 has no entry for this endpoint; staged file\n");
+	}
 
 	if (wl_board_host && wl_board_host->fw_read) {
 		uint8_t *buf = NULL;
