@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6052 @@
+@@ -0,0 +1,6041 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -2482,7 +2482,7 @@
 + * same bank -- it already faults today, an exact-match SMR cannot make it
 + * worse, and these tables already cover every IOVA handed to the firmware.
 + * The route is unconditional: it cannot regress a master that faults today. */
-+static int
++static int __attribute__((unused))
 +wl_smmu_route_one(unsigned sid, unsigned *slot_out)
 +{
 +	unsigned pass;
@@ -2528,27 +2528,16 @@
 +static int
 +wl_smmu_route_extra(void)
 +{
-+	if (!wl_extra_sid || !wl_owned || !wl_enabled) { return 0; }
-+	if (wl_extra_slot == ~0u && wl_smmu_route_one(wl_extra_sid, &wl_extra_slot)) {
-+		printf("FUXI WLAN: SMMU extra SID %#x has no writable SMR slot\n", wl_extra_sid);
-+		wl_extra_slot = ~0u;
++	/* r734: every SMR slot this bank can write turned out to be live for some
++	 * master (r730 faulted with SID 0x6ebd, r733 with 0x7cad), so probing them
++	 * costs a step 18 abort. The table is read-only now: report and move on. */
++	for (unsigned i = 0; i < wl_smr_count && i < 128; i++) {
++		uint32_t smr = wl_prd(WL_SMMU + 0x800 + 4 * i);
++		uint32_t s2cr = wl_prd(WL_SMMU + 0xc00 + 4 * i);
++		if (!smr && !s2cr) { continue; }
++		printf("FUXI WLAN: SMMU table slot %u SMR %#x S2CR %#x\n", i, smr, s2cr);
 +	}
-+	if (wl_extra_sid2 && wl_extra_slot2 == ~0u &&
-+	    wl_smmu_route_one(wl_extra_sid2, &wl_extra_slot2)) {
-+		printf("FUXI WLAN: SMMU extra SID %#x has no writable SMR slot\n", wl_extra_sid2);
-+		wl_extra_slot2 = ~0u;
-+	}
-+	for (unsigned k = 0; k < 2; k++) {
-+		unsigned sid = k ? wl_extra_sid2 : wl_extra_sid;
-+		unsigned slot = k ? wl_extra_slot2 : wl_extra_slot;
-+		if (!sid || slot == ~0u) { continue; }
-+		printf("FUXI WLAN: SMMU extra SID %#x routed to CB %u slot %u SMR %#x S2CR %#x\n",
-+		    sid, wl_cb, slot, wl_prd(WL_SMMU + 0x800 + 4 * slot),
-+		    wl_prd(WL_SMMU + 0xc00 + 4 * slot));
-+	}
-+	/* r732: r730/r731 aborted power-up here because a foreign master was
-+	 * still faulting. Routing it is an attempt, not a precondition: log the
-+	 * outcome and let the ladder reach the QMI stages it never reached. */
++	printf("FUXI WLAN: SMMU extra routing skipped (writes fault live streams)\n");
 +	return 0;
 +}
 +
