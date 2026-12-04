@@ -2434,6 +2434,9 @@ wl_smmu_populate(void)
 
 static unsigned wl_extra_sid = 0x7ead;
 static unsigned wl_extra_slot = ~0u;
+/* r731: the m3 image fetch uses a second master ID; probe writability, do not assume it. */
+static unsigned wl_extra_sid2 = 0x6ebd;
+static unsigned wl_extra_slot2 = ~0u;
 
 /* r730: the endpoint is routed by its own SMR slot (SID 0x1401), but a second
  * master keeps faulting into the same context bank with SID 0x7ead. That is
@@ -2443,27 +2446,62 @@ static unsigned wl_extra_slot = ~0u;
  * worse, and these tables already cover every IOVA handed to the firmware.
  * The route is unconditional: it cannot regress a master that faults today. */
 static int
+wl_smmu_route_one(unsigned sid, unsigned *slot_out)
+{
+	unsigned pass;
+	if (!sid) { return 0; }
+	for (pass = 0; pass < 2; pass++) {
+		for (unsigned i = 0; i < wl_smr_count && i < 128; i++) {
+			uint64_t smr_pa = WL_SMMU + 0x800 + 4 * i;
+			uint64_t s2cr_pa = WL_SMMU + 0xc00 + 4 * i;
+			uint32_t smr, want = 0x80000000u | (sid & 0xffffu);
+			if (i == wl_slot || i == wl_extra_slot) { continue; }
+			smr = wl_prd(smr_pa);
+			if (smr == ~0u || (smr & 0x80000000u)) { continue; }
+			if (pass == 0 && smr != 0) { continue; }
+			wl_pwr(s2cr_pa, wl_cb);
+			wl_pwr(smr_pa, want);
+			if (wl_smmu_sync(true)) { return 5; }
+			if (wl_prd(smr_pa) != want || wl_prd(s2cr_pa) != wl_cb) {
+				/* Unimplemented SMRG reads back zero after the write. */
+				wl_pwr(smr_pa, smr);
+				wl_pwr(s2cr_pa, 0);
+				if (wl_smmu_sync(true)) { return 5; }
+				continue;
+			}
+			*slot_out = i;
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* Route the foreign stream IDs at the bank this driver already owns. r730
+ * proved SMRG 9 is unimplemented (write 0x80007ead, read 0) and aborted
+ * power-up; probe every candidate slot for writability instead of trusting
+ * the first one that reads as zero. */
+static int
 wl_smmu_route_extra(void)
 {
 	if (!wl_extra_sid || !wl_owned || !wl_enabled) { return 0; }
-	for (unsigned i = 0; i < wl_smr_count && i < 128; i++) {
-		if (i == wl_slot) { continue; }
-		uint32_t smr = wl_prd(WL_SMMU + 0x800 + 4 * i);
-		if (smr == ~0u) { return 5; }
-		if (!(smr & 0x80000000u)) { wl_extra_slot = i; break; }
+	if (wl_extra_slot == ~0u && wl_smmu_route_one(wl_extra_sid, &wl_extra_slot)) {
+		printf("FUXI WLAN: SMMU extra SID %#x has no writable SMR slot\n", wl_extra_sid);
+		wl_extra_slot = ~0u;
 	}
-	if (wl_extra_slot == ~0u) {
-		printf("FUXI WLAN: SMMU extra SID %#x has no free SMR slot\n", wl_extra_sid);
-		return 0;
+	if (wl_extra_sid2 && wl_extra_slot2 == ~0u &&
+	    wl_smmu_route_one(wl_extra_sid2, &wl_extra_slot2)) {
+		printf("FUXI WLAN: SMMU extra SID %#x has no writable SMR slot\n", wl_extra_sid2);
+		wl_extra_slot2 = ~0u;
 	}
-	if (wl_smmu_wr("GR0_S2CR extra", WL_SMMU + 0xc00 + 4 * wl_extra_slot, wl_cb, ~0u) ||
-	    wl_smmu_wr("GR0_SMR extra", WL_SMMU + 0x800 + 4 * wl_extra_slot,
-	        0x80000000u | (wl_extra_sid & 0xffff), ~0u)) { return 5; }
-	if (wl_smmu_sync(true) || wl_smmu_fault(0)) { return 5; }
-	printf("FUXI WLAN: SMMU extra SID %#x routed to CB %u slot %u SMR %#x S2CR %#x\n",
-	    wl_extra_sid, wl_cb, wl_extra_slot,
-	    wl_prd(WL_SMMU + 0x800 + 4 * wl_extra_slot), wl_prd(WL_SMMU + 0xc00 + 4 * wl_extra_slot));
-	return 0;
+	for (unsigned k = 0; k < 2; k++) {
+		unsigned sid = k ? wl_extra_sid2 : wl_extra_sid;
+		unsigned slot = k ? wl_extra_slot2 : wl_extra_slot;
+		if (!sid || slot == ~0u) { continue; }
+		printf("FUXI WLAN: SMMU extra SID %#x routed to CB %u slot %u SMR %#x S2CR %#x\n",
+		    sid, wl_cb, slot, wl_prd(WL_SMMU + 0x800 + 4 * slot),
+		    wl_prd(WL_SMMU + 0xc00 + 4 * slot));
+	}
+	return wl_smmu_fault(20) ? 5 : 0;
 }
 
 static int
