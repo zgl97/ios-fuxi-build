@@ -4929,8 +4929,11 @@ wl12_wait(unsigned what, const char *stage)
 static bool
 wl_mhi_m0(void)
 {
-	uint32_t status = wl_prd(wl_bhi + 0x48);
-	return (status & 0xff00u) == 0x200u && (status & 1u);
+	/* MHISTATUS lives at the MHI register offset 0x48 of the same mapping that
+	 * wl5_status() reads with wl_mrd(0x48); wl_bhi is the BHI window, not that
+	 * base, so the earlier wl_prd(wl_bhi + 0x48) always read the wrong word. */
+	uint32_t status = wl_mrd(0x48);
+	return (status & 1u) && ((status >> 8) & 255u) == 2u;
 }
 
 static int
