@@ -2432,6 +2432,40 @@ wl_smmu_populate(void)
 	return fw_faults ? 1 : 0;
 }
 
+static unsigned wl_extra_sid = 0x7ead;
+static unsigned wl_extra_slot = ~0u;
+
+/* r730: the endpoint is routed by its own SMR slot (SID 0x1401), but a second
+ * master keeps faulting into the same context bank with SID 0x7ead. That is
+ * the firmware side pulling host memory (the m3 image): nothing routes it, so
+ * the read is dropped and the QMI reply never arrives. Route that SID at the
+ * same bank -- it already faults today, an exact-match SMR cannot make it
+ * worse, and these tables already cover every IOVA handed to the firmware.
+ * The route is unconditional: it cannot regress a master that faults today. */
+static int
+wl_smmu_route_extra(void)
+{
+	if (!wl_extra_sid || !wl_owned || !wl_enabled) { return 0; }
+	for (unsigned i = 0; i < wl_smr_count && i < 128; i++) {
+		if (i == wl_slot) { continue; }
+		uint32_t smr = wl_prd(WL_SMMU + 0x800 + 4 * i);
+		if (smr == ~0u) { return 5; }
+		if (!(smr & 0x80000000u)) { wl_extra_slot = i; break; }
+	}
+	if (wl_extra_slot == ~0u) {
+		printf("FUXI WLAN: SMMU extra SID %#x has no free SMR slot\n", wl_extra_sid);
+		return 0;
+	}
+	if (wl_smmu_wr("GR0_S2CR extra", WL_SMMU + 0xc00 + 4 * wl_extra_slot, wl_cb, ~0u) ||
+	    wl_smmu_wr("GR0_SMR extra", WL_SMMU + 0x800 + 4 * wl_extra_slot,
+	        0x80000000u | (wl_extra_sid & 0xffff), ~0u)) { return 5; }
+	if (wl_smmu_sync(true) || wl_smmu_fault(0)) { return 5; }
+	printf("FUXI WLAN: SMMU extra SID %#x routed to CB %u slot %u SMR %#x S2CR %#x\n",
+	    wl_extra_sid, wl_cb, wl_extra_slot,
+	    wl_prd(WL_SMMU + 0x800 + 4 * wl_extra_slot), wl_prd(WL_SMMU + 0xc00 + 4 * wl_extra_slot));
+	return 0;
+}
+
 static int
 wl_smmu_enable(void)
 {
@@ -2494,6 +2528,7 @@ wl_smmu_enable(void)
 	    wl_smmu_wr("GR0_S2CR", WL_SMMU + 0xc00 + 4 * wl_slot, wl_cb, ~0u) ||
 	    wl_smmu_wr("GR0_SMR", WL_SMMU + 0x800 + 4 * wl_slot, 0x80001401, ~0u)) { return 5; }
 	wl_enabled = true;
+	if (wl_smmu_route_extra()) { return 5; }
 	printf("FUXI WLAN: SMMU owned stage1 SMR %u CB %u TTBR %#llx IOVA %#llx-%#llx readback verified\n",
 	    wl_slot, wl_cb, wl_pt_pa(0), wl_iova_base,
 	    wl_iova_next - 1);
@@ -2518,6 +2553,18 @@ wl_smmu_fault(unsigned step)
 	if (step >= 17 && step <= 28) { wl5_report[96 + step - 17] = fsr; }
 	int bad = fw_faults || !!(fsr & 0xc00001fe) || ((global & 2) && (sid & 0xffff) == 0x1401);
 	/* W11 polls with step 0: retain fault snapshots, log only on a fault. */
+	unsigned sid_seen = cb_sid & 0xffff;
+	if ((fsr & 0xc00001fe) && sid_seen != 0x1401) {
+		for (unsigned i = 0; i < wl_smr_count && i < 128; i++) {
+			uint32_t smr = wl_prd(WL_SMMU + 0x800 + 4 * i);
+			if (smr == ~0u) { break; }
+			if ((smr & 0x80000000u) && ((smr & 0xffff) == sid_seen)) {
+				printf("FUXI WLAN: M6k SID %#x routed slot %u SMR %#x S2CR %#x (foreign master)\n",
+				    sid_seen, i, smr, wl_prd(WL_SMMU + 0xc00 + 4 * i));
+				break;
+			}
+		}
+	}
 	if (step || bad) {
 		printf("FUXI WLAN: M6 step %u CB %u FSR %#x FAR %#x:%08x FSYNR %#x/%#x GFSR %#x GFSYNR1 %#x\n", step, wl_cb, fsr, hi, lo, syn, syn1, global, sid);
 		printf("FUXI WLAN: M6k step %u CBFRSYNRA %#x SID %#x\n", step, cb_sid, cb_sid & 0xffff);
