@@ -4352,6 +4352,141 @@ wl_m3_diag(void)
 	}
 }
 
+/* r753: "was the 0x3C TRE read?" is not answerable from the channel RP word.
+ * On this endpoint it reads 1.00000001 while the firmware demonstrably
+ * consumed 0x20..0x25, so the field is either not the read pointer or the
+ * device never writes it. Watch raw memory instead: the host publishes the M3
+ * TRE and then sends nothing for the whole 30 s window, so every 32-bit word
+ * that moves is device-side, and host-side movers (event drains) sit at named
+ * offsets. Read-only: no repair, no re-ring, no writes to device-owned words. */
+#define WL_M3P_CTX 0x1000u
+#define WL_M3P_RING (64u * 16u)
+#define WL_M3P_M3 64u
+static struct {
+	bool on;
+	unsigned tre;		/* TX ring slot that carried the 0x3C request */
+	unsigned changes[3];	/* ctx, ring, m3 */
+	unsigned last_ms;
+	uint32_t ctx[WL_M3P_CTX / 4], ring[WL_M3P_RING / 4], m3[WL_M3P_M3 / 4];
+} wl_m3p;
+static const char *const wl_m3p_names[3] = { "ctx", "ring", "m3" };
+
+static const volatile uint32_t *
+wl_m3p_src(unsigned w)
+{
+	if (w == 0) { return (const volatile uint32_t *)wl_contexts.va; }
+	if (w == 1) { return (const volatile uint32_t *)(wl_ipcr.va + WL_IPCR_TXR); }
+	return (const volatile uint32_t *)wl14_m3.va;
+}
+
+static uint32_t *
+wl_m3p_snap(unsigned w)
+{
+	return w == 0 ? wl_m3p.ctx : w == 1 ? wl_m3p.ring : wl_m3p.m3;
+}
+
+static unsigned
+wl_m3p_len(unsigned w)
+{
+	unsigned len = w == 0 ? WL_M3P_CTX : w == 1 ? WL_IPCR_N * 16u : WL_M3P_M3;
+	unsigned cap = w == 0 ? (unsigned)wl_contexts.size :
+	    w == 1 ? (unsigned)wl_ipcr.size : (unsigned)wl14_m3.size;
+	if (len > cap) { len = cap; }
+	return len & ~3u;
+}
+
+static void
+wl_m3p_word(unsigned w, unsigned off, uint32_t was, uint32_t now)
+{
+	if (w == 0) {
+		unsigned fo = off % sizeof(struct wl_context);
+		const char *f = fo < 4 ? "cfg" : fo < 8 ? "type" : fo < 12 ? "index" :
+		    fo < 20 ? "base" : fo < 28 ? "len" : fo < 36 ? "rp" : "wp";
+		printf("FUXI WLAN: W14 M3p ctx ch%u %s %#x -> %#x\n",
+		    off / sizeof(struct wl_context), f, was, now);
+	} else if (w == 1) {
+		printf("FUXI WLAN: W14 M3p ring slot %u word %u %#x -> %#x\n",
+		    off / 16, (off % 16) / 4, was, now);
+	} else {
+		printf("FUXI WLAN: W14 M3p m3 word %u %#x -> %#x\n", off / 4, was, now);
+	}
+}
+
+static void
+wl_m3p_diff(unsigned ms)
+{
+	for (unsigned w = 0; w < 3; w++) {
+		const volatile uint32_t *cur = wl_m3p_src(w);
+		uint32_t *snap = wl_m3p_snap(w);
+		unsigned len = wl_m3p_len(w), shown = 0, changed = 0;
+		if (!cur) { continue; }
+		wl_w11_barrier();
+		for (unsigned off = 0; off + 4 <= len; off += 4) {
+			uint32_t was = snap[off / 4], now = cur[off / 4];
+			if (was == now) { continue; }
+			changed++;
+			if (shown < 8) { wl_m3p_word(w, off, was, now); shown++; }
+			snap[off / 4] = now;
+		}
+		if (changed) {
+			wl_m3p.changes[w] += changed;
+			printf("FUXI WLAN: W14 M3p %s t %u ms changed %u words%s\n",
+			    wl_m3p_names[w], ms, changed, changed > shown ? " (first 8 shown)" : "");
+		}
+	}
+}
+
+static void
+wl_m3p_tick(unsigned ms)
+{
+	/* 100 ms cadence: the read pointer moves monotonically, so a slower sample
+	 * cannot miss a consume, and the window costs 5 KiB of reads per tick. */
+	if (!wl_m3p.on || ms - wl_m3p.last_ms < 100) { return; }
+	wl_m3p.last_ms = ms;
+	wl_m3p_diff(ms);
+}
+
+static void
+wl_m3p_start(void)
+{
+	if (!wl_m3_dump || !wl_contexts.va || !wl_ipcr.va || !wl14_m3.va) { return; }
+	bzero(&wl_m3p, sizeof(wl_m3p));
+	wl_m3p.on = true;
+	wl_m3p.tre = wl_tx_write ? wl_tx_write - 1 : WL_IPCR_N - 1;
+	wl_w11_barrier();
+	for (unsigned w = 0; w < 3; w++) {
+		const volatile uint32_t *cur = wl_m3p_src(w);
+		uint32_t *snap = wl_m3p_snap(w);
+		unsigned len = wl_m3p_len(w);
+		if (!cur) { continue; }
+		for (unsigned off = 0; off < len; off += 4) { snap[off / 4] = cur[off / 4]; }
+	}
+	struct wl_context *c = wl_channel(20);
+	struct wl_tre t = wl_ipcr_ring(WL_IPCR_TXR)[wl_m3p.tre];
+	const uint32_t *raw = (const uint32_t *)wl_channel(20);
+	printf("FUXI WLAN: W14 M3p arm tre %u ptr %#llx d0 %#x d1 %#x wp %#llx rp %#llx\n",
+	    wl_m3p.tre, t.ptr, t.d0, t.d1, c->wp, c->rp);
+	printf("FUXI WLAN: W14 M3p ctx ch20 words");
+	for (unsigned i = 0; i < 11; i++) { printf(" %08x", raw[i]); }
+	printf("\n");
+}
+
+static void
+wl_m3p_stop(const char *why)
+{
+	if (!wl_m3p.on) { return; }
+	wl_m3p.on = false;
+	wl_m3p_diff(wl_m3p.last_ms);	/* final sweep before the verdict */
+	struct wl_context *c = wl_channel(20);
+	uint64_t base = wl_ipcr.iova + WL_IPCR_TXR, span = (uint64_t)WL_IPCR_N * 16u;
+	unsigned rp_in = c->rp >= base && c->rp < base + span && ((c->rp - base) & 15) == 0;
+	unsigned rpi = rp_in ? (unsigned)((c->rp - base) / 16) : 0;
+	unsigned ahead = rp_in ? (rpi + WL_IPCR_N - (wl_m3p.tre + 1) % WL_IPCR_N) % WL_IPCR_N : 0;
+	printf("FUXI WLAN: W14 M3p result %s t %u ms tre %u rp %#llx wp %#llx rp-in-ring %u rp-index %u consumed-ahead %u changed ctx %u ring %u m3 %u\n",
+	    why, wl_m3p.last_ms, wl_m3p.tre, c->rp, c->wp, rp_in, rpi, ahead,
+	    wl_m3p.changes[0], wl_m3p.changes[1], wl_m3p.changes[2]);
+}
+
 static int
 wl12_host_cap(struct wl12_encoder *e)
 {
@@ -5039,6 +5174,7 @@ wl12_wait_opt(unsigned what, unsigned limit_ms, const char *stage)
 	 * silent on M3_INFO, so the two post-BDF handshakes are best effort here:
 	 * 0 arrived, 1 transport fault (fatal), 2 answered nothing (carry on). */
 	for (unsigned ms = 0; ms <= limit_ms; ms += 10) {
+		if (wl_m3p.on) { wl_m3p_tick(ms); }
 		if (wl_w11_events()) { return 1; }
 		if (what == 0 ? wl12_reply : what == 1 ? wl12_requested : what == 2 ? wl12_ready : wl14_ready) { return 0; }
 		if (ms < limit_ms) { wl_sleep(10); }
@@ -5289,7 +5425,9 @@ wl_w14_run(void)
 	} else if (wl12_tlv(&e, 1, m3_addr, 8) ||
 	    wl12_tlv(&e, 2, size, 4) ||
 	    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
+	wl_m3p_start();
 	int m3 = wl12_wait_opt(3, 30000, "W14 M3_INFO reply");
+	wl_m3p_stop(m3 == 0 ? "reply" : m3 == 2 ? "timeout" : "fault");
 	if (m3 == 2 && wl_m3_dump) { wl_m3_diag(); wl_rx_dump("M3 timeout"); }
 
 	if (m3 == 1) { return 1; }

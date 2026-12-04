@@ -1113,6 +1113,37 @@ int main(void) {
     fail_bm=fail_perst=true; wl5_abort(21);
     assert(frees==0 && wl_image.va && wl_contexts.va && wl_vectors.va);
     fail_bm=fail_perst=false; wl5_abort(21); assert(frees==4);
+    /* r753: the rp/wp probe must turn a device-side consume into a named offset
+     * and a verdict, and must report zero changes when the device is frozen. */
+    {
+        uint8_t *cva=calloc(1,0x4000), *iva=calloc(1,0x10000), *mva=calloc(1,0x1000);
+        assert(cva && iva && mva);
+        wl_contexts.va=(vm_offset_t)cva; wl_contexts.size=0x4000; wl_contexts.iova=0x100000000ull;
+        wl_ipcr.va=(vm_offset_t)iva; wl_ipcr.size=0x10000; wl_ipcr.iova=0x200000000ull;
+        wl14_m3.va=(vm_offset_t)mva; wl14_m3.size=0x1000;
+        wl16_large=false; wl_m3_dump=1; wl_tx_write=5;
+        struct wl_context *c20=(void *)(cva+20*sizeof(struct wl_context));
+        c20->wp=wl_ipcr.iova+5*16; c20->rp=wl_ipcr.iova+5*16;
+        ((struct wl_tre *)(iva+WL_IPCR_TXR))[4]=(struct wl_tre){wl_ipcr.iova+0x1000,7,0};
+        loglen=0; logbuf[0]=0;
+        wl_m3p_start();
+        assert(strstr(logbuf,"W14 M3p arm tre 4"));
+        c20->rp=wl_ipcr.iova+6*16;   /* the device moved RP past the 0x3C slot */
+        wl_m3p_tick(100);
+        wl_m3p_stop("unit");
+        assert(strstr(logbuf,"ctx ch20 rp "));
+        assert(strstr(logbuf,"consumed-ahead 1"));
+        assert(strstr(logbuf,"changed ctx 1 ring 0 m3 0"));
+        /* Frozen device, same ring: no change may be invented. */
+        loglen=0; logbuf[0]=0;
+        wl_m3p_start();
+        wl_m3p_tick(100);
+        wl_m3p_stop("unit");
+        assert(strstr(logbuf,"rp-in-ring 1 rp-index 6 consumed-ahead 1"));
+        assert(strstr(logbuf,"changed ctx 0 ring 0 m3 0"));
+        free(cva); free(iva); free(mva);
+        loglen=0; logbuf[0]=0;
+    }
     puts("M6 fake-MMIO/VFS/DMA sequence and failure tests passed");
     return 0;
 }
@@ -1129,6 +1160,15 @@ def _hunk(patch, target):
 
 def main():
     driver = (ROOT / 'xnu/fuxi-wlan/fuxi_wlan.c').read_text()
+    # r753: the rp/wp probe is wired into the M3 wait and stays read-only; a
+    # dropped tick, a silent verdict or a device write is a regression.
+    for needle in ('wl_m3p_start();', 'wl_m3p_stop(', 'wl_m3p_tick(ms)',
+                   'consumed-ahead', 'rp-in-ring', 'M3p result'):
+        assert needle in driver, 'r753 probe missing: %s' % needle
+    probe_block = driver.split('/* r753: "was the 0x3C TRE read?"', 1)[1] \
+        .split('static int\nwl12_host_cap', 1)[0]
+    for banned in ('wl_mwr', '->rp =', '->wp =', 'wl16_kick'):
+        assert banned not in probe_block, 'r753 probe must stay read-only: %s' % banned
     patch = (ROOT / 'xnu/patches/0099-fuxi-wlan.patch').read_text()
     added = patch.split('+++ b/bsd/dev/fuxi_wlan.c\n', 1)[1].split('\n--- a/', 1)[0]
     count = re.match(r'@@ -0,0 \+1,(\d+) @@\n', added)
