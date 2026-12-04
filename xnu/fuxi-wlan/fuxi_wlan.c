@@ -939,6 +939,7 @@ static unsigned wl_m3_dump;
  * firmware rejected it (result 1). The ladder's own two-segment answer was
  * already correct, so the reply hook is gone; the inbound log stays. */
 static unsigned wl_fmem_answer __attribute__((unused));
+static unsigned wl_fmem2;
 static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 /* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
  * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -1166,6 +1167,9 @@ wl_probe_configure(void)
 	unsigned fmem = 0;
 	PE_parse_boot_argn("fuxiwlanfmem", &fmem, sizeof(fmem));
 	wl_fmem_answer = fmem;
+	unsigned fmem2 = 0;
+	PE_parse_boot_argn("fuxiwlanfmem2", &fmem2, sizeof(fmem2));
+	wl_fmem2 = fmem2;
 		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 	}
 	wl_bhie_fired = wl_amss_reached = false;
@@ -4600,6 +4604,17 @@ wl_qmi_w12(const uint8_t *p, unsigned len)
 		    wl_get16(p+1), wl_get16(p+3), len - 7);
 	} else {
 		printf("NWDIAG qmi in %s short len %u\n", lane, len);
+	}
+	if (wl_fmem2 && len >= 4 && p[0] == 4 && wl_get16(p+3) == 0x37) {
+		/* r751: r749 answered FW_MEM_READY with zero segments and the firmware
+		 * answered result 1. Re-send the very segments it already accepted. */
+		struct wl12_encoder fe;
+		bzero(&fe, sizeof(fe)); fe.len = 7;
+		if (wl12_encode_respond(&fe, false) || wl12_send(&fe, 0x36, wl12_stage)) {
+			printf("FUXI WLAN: W12 fwmem2 -> RESPOND_MEM send failed\n");
+		} else {
+			printf("FUXI WLAN: W12 fwmem2 -> RESPOND_MEM %u seg resend txn %u\n", wl_target_n, wl12_txn);
+		}
 	}
 
 	if (len >= 7 && p[0] == 2 && wl_phycap_opt && wl12_msg == 0x57 &&
