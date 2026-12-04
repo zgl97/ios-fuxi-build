@@ -929,6 +929,8 @@ static unsigned wl14_b2 = 1;
 /* r738: where the M3 record address points. 0 own m3 record (default),
  * 1 the BHI image buffer the firmware just consumed, 2 RESPOND_MEM chunk 0. */
 static unsigned wl_m3_src;
+/* r741: hold the QMI conversation until the endpoint hands over to AMSS (EE 2). */
+static unsigned wl_wait_amss;
 static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 /* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
  * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -1147,6 +1149,9 @@ wl_probe_configure(void)
 	unsigned m3src = 0;
 	PE_parse_boot_argn("fuxiwlanm3src", &m3src, sizeof(m3src));
 	wl_m3_src = m3src;
+	unsigned amss = 0;
+	PE_parse_boot_argn("fuxiwlanamss", &amss, sizeof(amss));
+	wl_wait_amss = amss;
 		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 	}
 	wl_bhie_fired = wl_amss_reached = false;
@@ -5259,6 +5264,23 @@ wl_w12_run(void)
 		wl_phycap_opt = true;
 		if (wl12_send(&e, 0x57, WL12_DISCOVERY) || wl12_wait(0, "PHY_CAP reply")) { return 1; }
 		bzero(&e, sizeof(e)); e.len = 7;
+	}
+	if (wl_wait_amss) {
+		/* r741: with the full AMSS image the endpoint is still SBL(1) when the
+		 * first QMI request goes out (r740: steps 22..24 all EE 1). Hold the
+		 * conversation until the AP side reports EE 2, printing what we see. */
+		unsigned waited = 0;
+		uint32_t ee = wl_mrd(wl_bhi + 0x28), st = wl_mrd(0x48);
+		while (waited < 120000 && ee != 2) {
+			wl_sleep(100); waited += 100;
+			ee = wl_mrd(wl_bhi + 0x28); st = wl_mrd(0x48);
+			if ((waited % 10000) == 0) {
+				printf("FUXI WLAN: W11 AMSS gate %u ms EE %#x (%s) MHISTATUS %#x (%s ready %u)\n",
+				    waited, ee, wl_mhi_ee(ee), st, wl_mhi_state((st >> 8) & 255), st & 1);
+			}
+		}
+		printf("FUXI WLAN: W11 AMSS gate %s after %u ms EE %#x MHISTATUS %#x\n",
+		    ee == 2 ? "reached AMSS" : "expired, talking anyway", waited, ee, st);
 	}
 	/* IND_REGISTER: exactly the five enables + client ID set by ath12k.
 	 * Pin/cal-download/cal-update/MSA/XO/rejuvenate TLVs remain absent. */
