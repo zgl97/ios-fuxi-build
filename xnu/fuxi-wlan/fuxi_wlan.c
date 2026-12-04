@@ -5166,11 +5166,21 @@ wl_w14_run(void)
 	printf("FUXI WLAN: W14 M3 DMA IOVA %#llx bytes %u Normal-NC mapped\n", wl14_m3.iova, size);
 	uint64_t m3_addr = wl_m3_pa ? wl14_m3.pa : wl14_m3.iova;
 	if (wl_m3_pa) { printf("FUXI WLAN: W14 M3 record uses PA %#llx (fuxiwlanm3pa=1)\n", m3_addr); }
-	if (wl12_tlv(&e, 1, m3_addr, 8) || wl12_tlv(&e, 2, size, 4) || wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 	/* r721: BDF and regdb were acked segment by segment, but M3_INFO and the
 	 * FW_READY indication never came back inside ath12k's ten-second window.
 	 * Ask, wait a bounded 2 s, and carry on: INI/CFG/MODE is what actually
 	 * moves the firmware into NORMAL mode. A transport fault is still fatal. */
+	/* r736: the endpoint reaches M0 only ~100 s after BHI; r735 proved a
+	 * post-hoc poll is too late. Wait for the endpoint first, then talk. */
+	if (wl_m3_pa) {
+		unsigned waited = 0;
+		while (!wl_mhi_m0() && waited < 90000) { wl_sleep(10); waited += 10; }
+		printf("FUXI WLAN: W14 pre-M3 endpoint %s after %u ms\n",
+		    wl_mhi_m0() ? "reached M0" : "still not M0 (talking anyway)", waited);
+	}
+	if (wl12_tlv(&e, 1, m3_addr, 8) ||
+	    wl12_tlv(&e, 2, size, 4) ||
+	    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 	int m3 = wl12_wait_opt(3, 30000, "W14 M3_INFO reply");
 
 	if (m3 == 1) { return 1; }
@@ -5183,7 +5193,7 @@ wl_w14_run(void)
 	wl12_stage = WL14_READY;
 	int ready = wl12_wait_opt(3, 45000, "W14 FW_READY indication");
 	if (ready == 1 || wl_w11_guard()) { return 1; }
-	if (m3 == 2) {
+	if (m3 == 2 && wl_m3_pa) {
 		/* The first M3_INFO landed before AMSS reached M0 (r734: M0 ready 1
 		 * only at the step 28 dump). Poll the endpoint, then ask once more. */
 		unsigned waited = 0;
@@ -5193,7 +5203,7 @@ wl_w14_run(void)
 		if (wl_mhi_m0()) {
 			bzero(&e, sizeof(e)); e.len = 7;
 			if (wl12_tlv(&e, 1, wl_m3_pa ? wl14_m3.pa : wl14_m3.iova, 8) ||
-			    wl12_tlv(&e, 2, wl14_m3.size, 4) ||
+			    wl12_tlv(&e, 2, size, 4) ||
 			    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 			if (!wl12_wait_opt(3, 5000, "W14 M3_INFO reply after M0")) {
 				printf("FUXI WLAN: W14 M3_INFO answered after M0\n");
