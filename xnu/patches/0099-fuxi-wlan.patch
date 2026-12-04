@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6116 @@
+@@ -0,0 +1,6142 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -963,6 +963,8 @@
 +static unsigned wl_m3_src;
 +/* r741: hold the QMI conversation until the endpoint hands over to AMSS (EE 2). */
 +static unsigned wl_wait_amss;
++/* r746: at an M3 timeout, dump the SMMU table and CB state instead of guessing. */
++static unsigned wl_m3_dump;
 +static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 +/* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
 + * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -1184,6 +1186,9 @@
 +	unsigned amss = 0;
 +	PE_parse_boot_argn("fuxiwlanamss", &amss, sizeof(amss));
 +	wl_wait_amss = amss;
++	unsigned m3d = 0;
++	PE_parse_boot_argn("fuxiwlanm3dump", &m3d, sizeof(m3d));
++	wl_m3_dump = m3d;
 +		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 +	}
 +	wl_bhie_fired = wl_amss_reached = false;
@@ -4321,6 +4326,26 @@
 +	return 0;
 +}
 +
++static void
++wl_m3_diag(void)
++{
++	uint64_t cb = wl_cb_addr(wl_cb);
++	printf("FUXI WLAN: W14 M3 diag cb %u addr %#llx smr_count %u our_slot %u\n",
++	    wl_cb, cb, wl_smr_count, wl_slot);
++	for (unsigned i = 0; i < wl_smr_count; i++) {
++		printf("FUXI WLAN: W14 M3 diag smr %u %#x s2cr %#x\n", i,
++		    wl_prd(WL_SMMU + 0x800 + 4*i), wl_prd(WL_SMMU + 0xc00 + 4*i));
++	}
++	printf("FUXI WLAN: W14 M3 diag cb sctlr %#x ttbr0 %#x/%#x fsr %#x far %#x fsynr %#x\n",
++	    wl_prd(cb), wl_prd(cb+0x20), wl_prd(cb+0x24), wl_prd(cb+0x48),
++	    wl_prd(cb+0x60), wl_prd(cb+0x5c));
++	if (wl14_m3.va) {
++		const volatile uint64_t *w = (const volatile uint64_t *)wl14_m3.va;
++		printf("FUXI WLAN: W14 M3 diag first %#x %#x %#x %#x\n",
++		    (unsigned)(w[0] >> 32), (unsigned)w[0], (unsigned)(w[1] >> 32), (unsigned)w[1]);
++	}
++}
++
 +static int
 +wl12_host_cap(struct wl12_encoder *e)
 +{
@@ -5234,6 +5259,7 @@
 +	    wl12_tlv(&e, 2, size, 4) ||
 +	    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 +	int m3 = wl12_wait_opt(3, 30000, "W14 M3_INFO reply");
++	if (m3 == 2 && wl_m3_dump) { wl_m3_diag(); }
 +
 +	if (m3 == 1) { return 1; }
 +	/* r726: the completion ring going idle is not a prerequisite — r725 timed
