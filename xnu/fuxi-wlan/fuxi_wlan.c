@@ -940,6 +940,9 @@ static unsigned wl_m3_dump;
  * already correct, so the reply hook is gone; the inbound log stays. */
 static unsigned wl_fmem_answer __attribute__((unused));
 static unsigned wl_fmem2;
+/* r752: the firmware ignored four address forms, so vary the record shape and
+ * the order instead: bare-address TLV, and M3 before the BDF download. */
+static unsigned wl_m3_raw, wl_m3_first;
 static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 /* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
  * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -1170,6 +1173,11 @@ wl_probe_configure(void)
 	unsigned fmem2 = 0;
 	PE_parse_boot_argn("fuxiwlanfmem2", &fmem2, sizeof(fmem2));
 	wl_fmem2 = fmem2;
+	unsigned m3raw = 0, m3first = 0;
+	PE_parse_boot_argn("fuxiwlanm3raw", &m3raw, sizeof(m3raw));
+	PE_parse_boot_argn("fuxiwlanm3first", &m3first, sizeof(m3first));
+	wl_m3_raw = m3raw;
+	wl_m3_first = m3first;
 		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 	}
 	wl_bhie_fired = wl_amss_reached = false;
@@ -5273,7 +5281,12 @@ wl_w14_run(void)
 		printf("FUXI WLAN: W14 pre-M3 endpoint %s after %u ms\n",
 		    wl_mhi_m0() ? "reached M0" : "still not M0 (talking anyway)", waited);
 	}
-	if (wl12_tlv(&e, 1, m3_addr, 8) ||
+	if (wl_m3_raw) {
+		/* r752: r746/r751 proved the address form and the memory handshake are
+		 * not the variable, so vary the record shape: address TLV only. */
+		printf("FUXI WLAN: W14 M3 record bare addr %#llx (fuxiwlanm3raw=1)\n", m3_addr);
+		if (wl12_tlv(&e, 1, m3_addr, 8) || wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
+	} else if (wl12_tlv(&e, 1, m3_addr, 8) ||
 	    wl12_tlv(&e, 2, size, 4) ||
 	    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 	int m3 = wl12_wait_opt(3, 30000, "W14 M3_INFO reply");
