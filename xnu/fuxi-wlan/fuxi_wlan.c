@@ -2464,11 +2464,19 @@ wl_smmu_route_one(unsigned sid, unsigned *slot_out)
 			smr = wl_prd(smr_pa);
 			if (smr == ~0u || (smr & 0x80000000u)) { continue; }
 			if (pass == 0 && smr != 0) { continue; }
-			wl_pwr(s2cr_pa, wl_cb);
+			/* r733: prove the SMR holds the value before touching S2CR. Writing
+			 * S2CR into an unimplemented SMRG was what produced the step 18
+			 * fault in r732: the stream table briefly pointed at our bank. */
 			wl_pwr(smr_pa, want);
 			if (wl_smmu_sync(true)) { return 5; }
-			if (wl_prd(smr_pa) != want || wl_prd(s2cr_pa) != wl_cb) {
-				/* Unimplemented SMRG reads back zero after the write. */
+			if (wl_prd(smr_pa) != want) {
+				wl_pwr(smr_pa, smr);
+				if (wl_smmu_sync(true)) { return 5; }
+				continue;
+			}
+			wl_pwr(s2cr_pa, wl_cb);
+			if (wl_smmu_sync(true)) { return 5; }
+			if (wl_prd(s2cr_pa) != wl_cb) {
 				wl_pwr(smr_pa, smr);
 				wl_pwr(s2cr_pa, 0);
 				if (wl_smmu_sync(true)) { return 5; }
