@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6082 @@
+@@ -0,0 +1,6094 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -958,6 +958,9 @@
 +static char wl14_bdf_name[65];
 +static unsigned wl14_b2 = 1;
 +/* r732: the M3 ROM may take the record address as physical. Off unless asked. */
++/* r738: where the M3 record address points. 0 own m3 record (default),
++ * 1 the BHI image buffer the firmware just consumed, 2 RESPOND_MEM chunk 0. */
++static unsigned wl_m3_src;
 +static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 +/* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
 + * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -1172,6 +1175,10 @@
 +	unsigned m3pa = 0;
 +	(void)PE_parse_boot_argn("fuxiwlanm3pa", &m3pa, sizeof(m3pa));
 +	wl_m3_pa = m3pa == 1;
++
++	unsigned m3src = 0;
++	PE_parse_boot_argn("fuxiwlanm3src", &m3src, sizeof(m3src));
++	wl_m3_src = m3src;
 +		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 +	}
 +	wl_bhie_fired = wl_amss_reached = false;
@@ -5199,8 +5206,13 @@
 +	bzero(&e, sizeof(e)); e.len = 7;
 +	wl14_ready = wl14_init_done = false;
 +	printf("FUXI WLAN: W14 M3 DMA IOVA %#llx bytes %u Normal-NC mapped\n", wl14_m3.iova, size);
-+	uint64_t m3_addr = wl_m3_pa ? wl14_m3.pa : wl14_m3.iova;
-+	if (wl_m3_pa) { printf("FUXI WLAN: W14 M3 record uses PA %#llx (fuxiwlanm3pa=1)\n", m3_addr); }
++	uint64_t m3_addr = wl14_m3.iova;
++	const char *m3_from = "m3 record IOVA";
++	if (wl_m3_src == 1 && wl_image.iova) { m3_addr = wl_image.iova; m3_from = "BHI image IOVA"; }
++	else if (wl_m3_src == 2 && wl_target[0].va) { m3_addr = wl_target[0].iova; m3_from = "RESPOND_MEM chunk 0 IOVA"; }
++	if (wl_m3_pa) { m3_addr = wl14_m3.pa; m3_from = "m3 record PA"; }
++	printf("FUXI WLAN: W14 M3 record uses %s %#llx (fuxiwlanm3src=%u fuxiwlanm3pa=%u)\n",
++	    m3_from, m3_addr, wl_m3_src, wl_m3_pa ? 1u : 0u);
 +	/* r721: BDF and regdb were acked segment by segment, but M3_INFO and the
 +	 * FW_READY indication never came back inside ath12k's ten-second window.
 +	 * Ask, wait a bounded 2 s, and carry on: INI/CFG/MODE is what actually
