@@ -4295,6 +4295,23 @@ malformed:
 }
 
 static void
+wl_rx_dump(const char *label)
+{
+	/* r747: the ipcr lines show the device's rx write pointer ahead of the
+	 * entry we consumed, so a reply may be sitting in the ring unread. Print
+	 * every non-zero entry; nothing is consumed or cleared here. */
+	struct wl_tre *r = wl_ipcr_ring(WL_IPCR_RXR);
+	unsigned shown = 0;
+	printf("FUXI WLAN: rx dump %s read %u write %u n %u\n", label, wl_rx_read, wl_rx_write, WL_IPCR_N);
+	for (unsigned i = 0; i < WL_IPCR_N; i++) {
+		if (!r[i].d0 && !r[i].d1) { continue; }
+		printf("FUXI WLAN: rx dump ent %u d0 %#x d1 %#x\n", i, r[i].d0, r[i].d1);
+		if (++shown >= 12) { break; }
+	}
+	printf("FUXI WLAN: rx dump %s entries %u\n", label, shown);
+}
+
+static void
 wl_m3_diag(void)
 {
 	uint64_t cb = wl_cb_addr(wl_cb);
@@ -5227,7 +5244,7 @@ wl_w14_run(void)
 	    wl12_tlv(&e, 2, size, 4) ||
 	    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 	int m3 = wl12_wait_opt(3, 30000, "W14 M3_INFO reply");
-	if (m3 == 2 && wl_m3_dump) { wl_m3_diag(); }
+	if (m3 == 2 && wl_m3_dump) { wl_m3_diag(); wl_rx_dump("M3 timeout"); }
 
 	if (m3 == 1) { return 1; }
 	/* r726: the completion ring going idle is not a prerequisite — r725 timed
