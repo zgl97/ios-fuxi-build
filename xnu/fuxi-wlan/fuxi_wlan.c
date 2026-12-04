@@ -4584,6 +4584,14 @@ static int
 wl_qmi_w12(const uint8_t *p, unsigned len)
 {
 	const char *lane = wl_w15 && wl12_stage >= WL15_INI ? "W15" : "W12";
+	/* r748: print every inbound message. The ladder only logged replies, so an
+	 * indication (flag 4) such as FW_MEM_READY could arrive and be invisible. */
+	if (len >= 7) {
+		printf("NWDIAG qmi in %s flag %u txn %u msg %#x len %u\n", lane, p[0],
+		    wl_get16(p+1), wl_get16(p+3), len - 7);
+	} else {
+		printf("NWDIAG qmi in %s short len %u\n", lane, len);
+	}
 	if (len >= 7 && p[0] == 2 && wl_phycap_opt && wl12_msg == 0x57 &&
 	    !wl12_reply && wl_get16(p+1) == wl12_txn && wl_get16(p+3) == 0x57) {
 		return wl12_phy_reply(p, len);
