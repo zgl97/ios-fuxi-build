@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,5932 @@
+@@ -0,0 +1,5948 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -3562,6 +3562,20 @@
 +static void wl_put32(uint8_t *p, uint32_t v) { wl_put16(p, v); wl_put16(p+2, v >> 16); }
 +static unsigned wl_ring_next(unsigned i, unsigned n) { return (i + 1) % n; }
 +static struct wl_context *wl_channel(unsigned ch) { return (void *)(wl_contexts.va + ch * sizeof(struct wl_context)); }
++
++/* r729: a silent firmware is two different things. If its read pointer moved
++ * past the WP we rang, it took the TRE and answered nothing (protocol level).
++ * If RP is still behind, it never saw the doorbell (transport level). Print
++ * both rings plus our own indices at every unanswered handshake. */
++static void
++wl_ipcr_report(const char *label)
++{
++	struct wl_context *tx = wl_channel(20), *rx = wl_channel(21);
++	printf("FUXI WLAN: %s ipcr tx wp %x.%08x rp %x.%08x idx %u/%u rx wp %x.%08x rp %x.%08x idx %u/%u er0 %u er1 %u\n",
++	    label, (unsigned)(tx->wp >> 32), (unsigned)tx->wp, (unsigned)(tx->rp >> 32), (unsigned)tx->rp,
++	    wl_tx_read, wl_tx_write, (unsigned)(rx->wp >> 32), (unsigned)rx->wp, (unsigned)(rx->rp >> 32), (unsigned)rx->rp,
++	    wl_rx_read, wl_rx_write, wl_er_read[0], wl_er_read[1]);
++}
 +static struct wl_tre *wl_ipcr_ring(unsigned off) { return (void *)(wl_ipcr.va + off); }
 +static void wl_w11_barrier(void) { __asm__ volatile("dsb sy" ::: "memory"); }
 +
@@ -4844,6 +4858,7 @@
 +		printf("FUXI WLAN: W12 phy cap fallback num_phy 2 (timeout 10000 ms)\n");
 +		return 0; /* ath12k_qmi_phy_cap_send is optional; transport faults are fatal above. */
 +	}
++	wl_ipcr_report(stage);
 +	printf("FUXI WLAN: %s timeout %s (10000 ms); contain, no retry\n", wl_w15 && wl12_stage >= WL15_INI ? "W15" : "W12", stage);
 +	if (wl_w15 && wl12_stage == WL15_MODE) { wl15_timeout_snapshot(); }
 +	if (wl12_stage == WL12_RESPOND) { wl13_respond_diagnostics(); }
@@ -4862,6 +4877,7 @@
 +		if (what == 0 ? wl12_reply : what == 1 ? wl12_requested : what == 2 ? wl12_ready : wl14_ready) { return 0; }
 +		if (ms < limit_ms) { wl_sleep(10); }
 +	}
++	wl_ipcr_report(stage);
 +	printf("FUXI WLAN: %s unanswered after %u ms; continue (firmware does not use it)\n", stage, limit_ms);
 +	return 2;
 +}
