@@ -924,7 +924,9 @@ static struct wl_dma wl_ipcr;
 /* W14 inputs are retained through keep/containment, including partial reads. */
 static struct wl_dma wl14_regdb, wl14_bdf, wl14_m3;
 static char wl14_bdf_name[65];
-static unsigned wl14_b2 = 1;	/* 1: board data from board-2.bin */
+static unsigned wl14_b2 = 1;
+/* r732: the M3 ROM may take the record address as physical. Off unless asked. */
+static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 /* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
  * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
  * the report once, read-only, instead of only printing the addresses. */
@@ -1135,6 +1137,9 @@ wl_probe_configure(void)
 			printf("FUXI WLAN: W14 invalid fuxiwlanbdf basename; refused\n");
 		} else { printf("FUXI WLAN: W14 selected BDF %s (override fuxiwlanbdf; default unverified)\n", wl14_bdf_name); }
 		if (!PE_parse_boot_argn("fuxiwlanb2", &wl14_b2, sizeof(wl14_b2))) { wl14_b2 = 1; }
+	unsigned m3pa = 0;
+	(void)PE_parse_boot_argn("fuxiwlanm3pa", &m3pa, sizeof(m3pa));
+	wl_m3_pa = m3pa == 1;
 		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 	}
 	wl_bhie_fired = wl_amss_reached = false;
@@ -2501,7 +2506,10 @@ wl_smmu_route_extra(void)
 		    sid, wl_cb, slot, wl_prd(WL_SMMU + 0x800 + 4 * slot),
 		    wl_prd(WL_SMMU + 0xc00 + 4 * slot));
 	}
-	return wl_smmu_fault(20) ? 5 : 0;
+	/* r732: r730/r731 aborted power-up here because a foreign master was
+	 * still faulting. Routing it is an attempt, not a precondition: log the
+	 * outcome and let the ladder reach the QMI stages it never reached. */
+	return 0;
 }
 
 static int
@@ -5149,12 +5157,15 @@ wl_w14_run(void)
 	bzero(&e, sizeof(e)); e.len = 7;
 	wl14_ready = wl14_init_done = false;
 	printf("FUXI WLAN: W14 M3 DMA IOVA %#llx bytes %u Normal-NC mapped\n", wl14_m3.iova, size);
-	if (wl12_tlv(&e, 1, wl14_m3.iova, 8) || wl12_tlv(&e, 2, size, 4) || wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
+	uint64_t m3_addr = wl_m3_pa ? wl14_m3.pa : wl14_m3.iova;
+	if (wl_m3_pa) { printf("FUXI WLAN: W14 M3 record uses PA %#llx (fuxiwlanm3pa=1)\n", m3_addr); }
+	if (wl12_tlv(&e, 1, m3_addr, 8) || wl12_tlv(&e, 2, size, 4) || wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
 	/* r721: BDF and regdb were acked segment by segment, but M3_INFO and the
 	 * FW_READY indication never came back inside ath12k's ten-second window.
 	 * Ask, wait a bounded 2 s, and carry on: INI/CFG/MODE is what actually
 	 * moves the firmware into NORMAL mode. A transport fault is still fatal. */
 	int m3 = wl12_wait_opt(3, 2000, "W14 M3_INFO reply");
+
 	if (m3 == 1) { return 1; }
 	/* r726: the completion ring going idle is not a prerequisite — r725 timed
 	 * out here at 2000 ms and took step 28 with it, before INI/CFG/MODE could

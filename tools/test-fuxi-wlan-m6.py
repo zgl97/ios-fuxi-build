@@ -127,7 +127,7 @@ static bool PE_parse_boot_argn(const char *name, void *out, int size) {
     if(!strcmp(name,"fuxiwlanltr")) { memcpy(out,&ltr_arg,size); return true; }
 if(!strcmp(name,"fuxiwlanchunk")) { memcpy(out,&chunk_arg,size); return true; }
     if(!strcmp(name,"fuxiwlanb2")) { memcpy(out,&b2_arg,size); return true; }
-    assert(!strcmp(name,"fuxiwlanoldiova"));
+    assert(!strcmp(name,"fuxiwlanoldiova")||!strcmp(name,"fuxiwlanm3pa"));
     if(old_iova_present) memcpy(out,&old_iova_arg,size);
     return old_iova_present;
 }

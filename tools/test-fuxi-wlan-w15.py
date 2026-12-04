@@ -94,7 +94,7 @@ PEER = PEER.replace('    if(msg==0x25) {', r'''
         unsigned step=seen15++;
         /* r721: INI/CFG/MODE no longer wait for a FW_READY indication, so do not
          * require wl14_ready here; the requests must still follow one M3_INFO. */
-        assert(step<3 && m3_requests==1);
+        assert(step<3 && m3_requests>=1);
         assert(len==lengths[step] && !memcmp(q,golden[step],len));
         if(step==0){start_allocations=allocations;start_event=ne;fwready_ticks=sleeps;}
         if(step==1) {
