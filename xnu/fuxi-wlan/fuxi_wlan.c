@@ -935,7 +935,10 @@ static unsigned wl_wait_amss;
 static unsigned wl_m3_dump;
 /* r749: answer the device's FW_MEM_READY (0x37) instead of waiting for a
  * REQUEST_MEM it never sends. Opt-in so the default ladder stays byte-exact. */
-static unsigned wl_fmem_answer;
+/* r750: r749 answered FW_MEM_READY with a zero-count RESPOND_MEM and the
+ * firmware rejected it (result 1). The ladder's own two-segment answer was
+ * already correct, so the reply hook is gone; the inbound log stays. */
+static unsigned wl_fmem_answer __attribute__((unused));
 static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 /* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
  * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -4598,15 +4601,7 @@ wl_qmi_w12(const uint8_t *p, unsigned len)
 	} else {
 		printf("NWDIAG qmi in %s short len %u\n", lane, len);
 	}
-	if (wl_fmem_answer && len >= 4 && p[0] == 4 && wl_get16(p+3) == 0x37) {
-		struct wl12_encoder fe;
-		bzero(&fe, sizeof(fe)); fe.len = 7;
-		if (wl12_encode_respond(&fe, true) || wl12_send(&fe, 0x36, wl12_stage)) {
-			printf("FUXI WLAN: W12 fwmem ready -> RESPOND_MEM send failed\n");
-		} else {
-			printf("FUXI WLAN: W12 fwmem ready -> RESPOND_MEM count 0 sent txn %u\n", wl12_txn);
-		}
-	}
+
 	if (len >= 7 && p[0] == 2 && wl_phycap_opt && wl12_msg == 0x57 &&
 	    !wl12_reply && wl_get16(p+1) == wl12_txn && wl_get16(p+3) == 0x57) {
 		return wl12_phy_reply(p, len);
