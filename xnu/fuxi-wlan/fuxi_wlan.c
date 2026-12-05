@@ -5452,7 +5452,9 @@ wl_w15_run(void)
 	}
 	printf("FUXI WLAN: W15 wlan mode normal hw_debug 0\n");
 	if (wl12_tlv(&e, 1, 0, 4) ||
-	    (wl_mode_form == 1 ? 0 : wl12_tlv(&e, wl_mode_form == 3 ? 0x02 : 0x10, 0, (wl_mode_form == 2 || wl_mode_form == 3) ? 4 : 1)) ||
+	    (wl_mode_form == 1 ? 0 :
+	    (wl_mode_form == 4 ? (wl12_tlv(&e, 0x10, 0, 1) || wl12_tlv(&e, 0x02, 0, 4)) :
+	     wl12_tlv(&e, wl_mode_form == 3 ? 0x02 : 0x10, 0, (wl_mode_form == 2 || wl_mode_form == 3) ? 4 : 1))) ||
 	    wl_rails_on(2, "late before WLAN_MODE") ||
 	    wl12_send(&e, 0x22, WL15_MODE) || wl12_wait(0, "WLAN_MODE reply") ||
 	    wl_w11_drain("W15 MODE TX drain") || wl_w11_guard()) { return 1; }
