@@ -4447,12 +4447,14 @@ wl_m3p_tick(unsigned ms)
 }
 
 static void
-wl_m3p_start(void)
+wl_m3p_start(unsigned slot)
 {
 	if (!wl_m3_dump || !wl_contexts.va || !wl_ipcr.va || !wl14_m3.va) { return; }
 	bzero(&wl_m3p, sizeof(wl_m3p));
 	wl_m3p.on = true;
-	wl_m3p.tre = wl_tx_write ? wl_tx_write - 1 : WL_IPCR_N - 1;
+	/* r754: armed before the send, so the slot is chosen by the caller: the
+	 * TRE it is about to publish. wl_tx_write has not moved yet. */
+	wl_m3p.tre = WL_IPCR_N ? slot % WL_IPCR_N : 0;
 	wl_w11_barrier();
 	for (unsigned w = 0; w < 3; w++) {
 		const volatile uint32_t *cur = wl_m3p_src(w);
@@ -4464,6 +4466,8 @@ wl_m3p_start(void)
 	struct wl_context *c = wl_channel(20);
 	struct wl_tre t = wl_ipcr_ring(WL_IPCR_TXR)[wl_m3p.tre];
 	const uint32_t *raw = (const uint32_t *)wl_channel(20);
+	printf("FUXI WLAN: W14 M3p pre-send slot %u d0 %#x d1 %#x ptr %#llx\n",
+	    wl_m3p.tre, t.d0, t.d1, t.ptr);
 	printf("FUXI WLAN: W14 M3p arm tre %u ptr %#llx d0 %#x d1 %#x wp %#llx rp %#llx\n",
 	    wl_m3p.tre, t.ptr, t.d0, t.d1, c->wp, c->rp);
 	printf("FUXI WLAN: W14 M3p ctx ch20 words");
@@ -5417,6 +5421,7 @@ wl_w14_run(void)
 		printf("FUXI WLAN: W14 pre-M3 endpoint %s after %u ms\n",
 		    wl_mhi_m0() ? "reached M0" : "still not M0 (talking anyway)", waited);
 	}
+	wl_m3p_start((unsigned)wl_tx_write);	/* r754: baseline is the ring BEFORE the publish */
 	if (wl_m3_raw) {
 		/* r752: r746/r751 proved the address form and the memory handshake are
 		 * not the variable, so vary the record shape: address TLV only. */
@@ -5425,7 +5430,6 @@ wl_w14_run(void)
 	} else if (wl12_tlv(&e, 1, m3_addr, 8) ||
 	    wl12_tlv(&e, 2, size, 4) ||
 	    wl12_send(&e, 0x3c, WL14_M3)) { return 1; }
-	wl_m3p_start();
 	int m3 = wl12_wait_opt(3, 30000, "W14 M3_INFO reply");
 	wl_m3p_stop(m3 == 0 ? "reply" : m3 == 2 ? "timeout" : "fault");
 	if (m3 == 2 && wl_m3_dump) { wl_m3_diag(); wl_rx_dump("M3 timeout"); }

@@ -1126,8 +1126,9 @@ int main(void) {
         c20->wp=wl_ipcr.iova+5*16; c20->rp=wl_ipcr.iova+5*16;
         ((struct wl_tre *)(iva+WL_IPCR_TXR))[4]=(struct wl_tre){wl_ipcr.iova+0x1000,7,0};
         loglen=0; logbuf[0]=0;
-        wl_m3p_start();
+        wl_m3p_start(4);   /* r754: the slot is armed before the send, by index */
         assert(strstr(logbuf,"W14 M3p arm tre 4"));
+        assert(strstr(logbuf,"M3p pre-send slot 4 d0 0x7"));
         c20->rp=wl_ipcr.iova+6*16;   /* the device moved RP past the 0x3C slot */
         wl_m3p_tick(100);
         wl_m3p_stop("unit");
@@ -1136,7 +1137,7 @@ int main(void) {
         assert(strstr(logbuf,"changed ctx 1 ring 0 m3 0"));
         /* Frozen device, same ring: no change may be invented. */
         loglen=0; logbuf[0]=0;
-        wl_m3p_start();
+        wl_m3p_start(6);
         wl_m3p_tick(100);
         wl_m3p_stop("unit");
         assert(strstr(logbuf,"rp-in-ring 1 rp-index 6 consumed-ahead 1"));
@@ -1162,8 +1163,8 @@ def main():
     driver = (ROOT / 'xnu/fuxi-wlan/fuxi_wlan.c').read_text()
     # r753: the rp/wp probe is wired into the M3 wait and stays read-only; a
     # dropped tick, a silent verdict or a device write is a regression.
-    for needle in ('wl_m3p_start();', 'wl_m3p_stop(', 'wl_m3p_tick(ms)',
-                   'consumed-ahead', 'rp-in-ring', 'M3p result'):
+    for needle in ('wl_m3p_start(', 'wl_m3p_stop(', 'wl_m3p_tick(ms)',
+                   'consumed-ahead', 'rp-in-ring', 'M3p result', 'M3p pre-send'):
         assert needle in driver, 'r753 probe missing: %s' % needle
     probe_block = driver.split('/* r753: "was the 0x3C TRE read?"', 1)[1] \
         .split('static int\nwl12_host_cap', 1)[0]
