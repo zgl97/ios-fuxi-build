@@ -212,3 +212,27 @@ WLAN_MODE reply ipcr tx wp 0.a0660230 rp 1.00000001 idx 35/35 rx wp 0.a06605f0 r
 ```
 
 `er1 67` = 事件环 1 上有 67 个条目未被消费。而事件解析严格按 `(ev.d1 >> 24) != 21` 且 msg==0x22 过滤（`fuxi_wlan.c:5111`），若固件把 MODE 响应用别的 MHI 事件类型/通道投递，现有解析会整体跳过 —— 这正好解释"环里堆着事件、主机却报超时"。下一轮（r759）应做只读诊断：把 er0/er1 的原始条目按 `type/chan/len` 全量打印一次，确认 67 个未消费条目到底是什么，再决定是放宽容错还是改消费逻辑。
+## r759 / r760 诊断结果（2026-12-05 12:57）
+
+**r759 事件环**（`build\monitor-r759\boot.log` 429,592 B）：两个事件环 `pending 0`，RP 已等于主机读位置 ⇒ r758 诊断里的 `er1 67` 是**已消费计数**，不是积压，"事件积压/过滤过窄"假设作废。ch20 xfers 35、ch21 xfers 32 ⇒ MODE 的 TRE 确被固件取走，RX 通道也在搬。
+
+**r760 RX 环**（`build\monitor-r760\boot.log` 431,713 B）：
+
+```
+W16 RX raw host read 0 write 63 base 0xa0660400 buf 0xa06e1000
+W16 RX raw [0] ptr 0xa06e1000 d0 0x2000 len 8192 hdr 00000001 00000002 00000007 fffffffe
+W16 RX raw [1..7] ... hdr 00000000 00000000 00000000 00000000
+W16 RX raw host read 32 write 31
+W16 RX raw [32..39] ... hdr 全 0
+```
+
+只有 slot 0 有历史内容（一条早期 QMI 头，`type 1 / id 2 / txn 7`），其余缓冲区全空。**MODE 超时时 RX 缓冲区里没有任何应答** ⇒ 固件确实没有回应 `WLAN_MODE(0x22)`，不是"应答在但被解析器拒"。
+
+至此已排除：时序/缓存/槽位复用（r754）、raw 消息形态（r753/r754）、地址形态 IOVA/PA（r756）、M0 前后时机（r755/r756）、事件积压与过滤（r759）、应答被解析器拒绝（r760）。
+
+**剩余最可能的解释**（待验证，未证实）：
+1. 固件在 `WLAN_INI`/`WLAN_CFG` 之后进入了只接受特定序列的状态，`MODE` 需要前置的 `WLAN_HOST_CAP`/`PHY_CAP` 或 `WLAN_ENABLE` 次序（代码里 0x57 PHY_CAP 在 MODE 之后发，见 `fuxi_wlan.c:5520`）。
+2. `0x22` 请求 TLV 不合本固件版本预期（当前 `0x01 u32=0` + `0x10 u8=0`，`fuxi_wlan.c:5384-5387`），固件静默丢弃而不是回错误码。
+3. 固件在 CFG 之后内部异常但未更新 `BHI_ERRCODE`（一直是 `0xcafecace` 静态值），需要读 `BHIE_TXVECSTATUS`/MHI 状态确认。
+
+下一步建议按 1 → 2 → 3 顺序做可证伪实验，每轮只改一个变量。
