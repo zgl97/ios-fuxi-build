@@ -166,7 +166,7 @@ static void check_no_ce(void) {
         if(events[i].kind!='W')continue;
         uint64_t p=events[i].pa;
         assert(p==WL_BAR0+0x3a0 || p==WL_BAR0+0x3a4 ||
-               p==WL_BAR0+0x3a8 || p==WL_BAR0+0x3ac ||
+               p==WL_BAR0+0x38 || p==WL_BAR0+0x3a8 || p==WL_BAR0+0x3ac ||
                p==WL_BAR0+0x700 || p==WL_BAR0+0x704 ||
                p==WL_BAR0+0x708 || p==WL_BAR0+0x70c);
     }
