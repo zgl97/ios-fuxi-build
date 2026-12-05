@@ -5430,6 +5430,18 @@ wl_w15_run(void)
 	bzero(&e, sizeof(e)); e.len = 7;
 	/* qmi_wlanfw_wlan_mode_req_msg_v01 / *_ei: mandatory 0x01 u32
 	 * ATH12K_FIRMWARE_MODE_NORMAL=0; optional 0x10 hw_debug u8=0. */
+	/* r762: MHICTRL bit0 is MHI Enable and nothing in this driver has ever set
+	 * it - the MODE timeout diagnostic reads 0x200, i.e. enabled by nobody.
+	 * Set it read-modify-write right before MODE, the first request the
+	 * firmware has to answer with a response, and print the readback. */
+	{
+		uint32_t ctl = wl_mrd(0x38);
+
+		wl_mwr(0x38, ctl | 1u);
+		wl_sleep(1);
+		printf("FUXI WLAN: W16 MHICTRL before MODE value %#x -> %#x readback %#x\n",
+		    ctl, ctl | 1u, wl_mrd(0x38));
+	}
 	printf("FUXI WLAN: W15 wlan mode normal hw_debug 0\n");
 	if (wl12_tlv(&e, 1, 0, 4) || wl12_tlv(&e, 0x10, 0, 1) ||
 	    wl_rails_on(2, "late before WLAN_MODE") ||

@@ -1179,6 +1179,9 @@ def main():
     for needle in ('wl_b2_paylen(', 'wl_b2_paylen(c, bytes, at)',
                    'if (plen > size) { size = plen; }'):
         assert needle in board, 'r758 board-2 payload length missing: %s' % needle
+    # r762: MHICTRL bit0 must be set before the first request that needs a reply.
+    for needle in ('W16 MHICTRL before MODE value', 'wl_mwr(0x38, ctl | 1u)'):
+        assert needle in driver, 'r762 MHICTRL enable missing: %s' % needle
     # r759: the MODE wait can end with events the reply filter ignores; the
     # snapshot must expose the raw event-queue head so the next pass can tell
     # an unexpected event type from a starved consumer - and stay read-only.
