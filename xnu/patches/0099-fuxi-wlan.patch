@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6371 @@
+@@ -0,0 +1,6396 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -3733,6 +3733,31 @@
 +		printf("FUXI WLAN: W16 ch %u context words", 20+i);
 +		for (unsigned j = 0; j < 11; j++) { printf(" %08x", wl_get32(raw+j*4)); }
 +		printf("\n");
++	}
++	/* r759: the MODE wait can end with events the reply filter ignores. The
++	 * raw queue head is read-only here and decides the next step: an
++	 * unexpected type/channel means the consumer is fine and the filter is
++	 * too narrow; nothing queued means the firmware never answered at all. */
++	for (unsigned r = 0; r < 2; r++) {
++		const struct wl_context *ec =
++		    (const struct wl_context *)(wl_contexts.va + WL_ECTX + r*sizeof(*ec));
++		unsigned off = r ? WL_ER1 : WL_ER0, n = r ? 256 : 32;
++		uint64_t base = wl_contexts.iova + off;
++		long pending = 0;
++
++		if (ec->rp >= base && ec->rp < base + n*16 && !((ec->rp - base)&15)) {
++			pending = (long)(((ec->rp - base)/16 + n - wl_er_read[r]) % n);
++		}
++		printf("FUXI WLAN: W16 ER raw %u read %u RP %#llx WP %#llx pending %ld\n",
++		    r, wl_er_read[r], ec->rp, ec->wp, pending);
++		for (long j = 0; j < pending && j < 8; j++) {
++			unsigned slot = (wl_er_read[r] + (unsigned)j) % n;
++			const struct wl_tre *ev = &((const struct wl_tre *)(wl_contexts.va + off))[slot];
++
++			printf("FUXI WLAN: W16 ER raw %u [%u] ptr %#llx d0 %#x d1 %#x chan %u type %u len %u\n",
++			    r, slot, ev->ptr, ev->d0, ev->d1, (unsigned)(ev->d1 >> 24),
++			    (unsigned)((ev->d1 >> 16) & 255), (unsigned)(ev->d0 & 0xffff));
++		}
 +	}
 +}
 +

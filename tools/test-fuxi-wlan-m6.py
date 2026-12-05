@@ -1179,6 +1179,16 @@ def main():
     for needle in ('wl_b2_paylen(', 'wl_b2_paylen(c, bytes, at)',
                    'if (plen > size) { size = plen; }'):
         assert needle in board, 'r758 board-2 payload length missing: %s' % needle
+    # r759: the MODE wait can end with events the reply filter ignores; the
+    # snapshot must expose the raw event-queue head so the next pass can tell
+    # an unexpected event type from a starved consumer - and stay read-only.
+    for needle in ('W16 ER raw %u read %u RP', 'W16 ER raw %u [%u] ptr',
+                   'pending %ld'):
+        assert needle in driver, 'r759 event dump missing: %s' % needle
+    ev_block = driver.split('/* r759: the MODE wait can end', 1)[1] \
+        .split('\n}\n', 1)[0]
+    for banned in ('wl_mwr', '->rp =', '->wp =', 'wl_er_read[r] ='):
+        assert banned not in ev_block, 'r759 event dump must stay read-only: %s' % banned
     patch = (ROOT / 'xnu/patches/0099-fuxi-wlan.patch').read_text()
     added = patch.split('+++ b/bsd/dev/fuxi_wlan.c\n', 1)[1].split('\n--- a/', 1)[0]
     count = re.match(r'@@ -0,0 \+1,(\d+) @@\n', added)
