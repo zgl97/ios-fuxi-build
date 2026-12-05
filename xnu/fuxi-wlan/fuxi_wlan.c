@@ -809,6 +809,7 @@ static bool wl16_large, wl16_redrive;
 #define WLFIX_RAILORDER 0x10u
 static unsigned wl_fix_bits;
 static bool wl_phycap_opt;
+static bool wl_mhi_en_opt;
 static unsigned wl17_bits;
 static unsigned wl17_phy17_len;
 static uint64_t wl17_phy17_val;
@@ -1088,6 +1089,11 @@ wl_probe_configure(void)
 	wl_w15 = qrtr == 5; wl_w14 = qrtr == 4 || wl_w15; wl_w13 = qrtr == 3 || wl_w14; wl_w12 = qrtr == 2 || wl_w13; wl_qrtr = qrtr == 1 || wl_w12; wl_w11_attempted = wl_w11_ok = false;
 	wl12_mlo_variant = 0; wl17_bits = 0;
 	wl_fix_bits = 0; wl_phycap_opt = false;
+	{
+		unsigned mhien = 0;
+
+		if (PE_parse_boot_argn("fuxiwlanmhien", &mhien, sizeof(mhien))) { wl_mhi_en_opt = mhien != 0; }
+	}
 	{
 		int fix = 0;
 		if (PE_parse_boot_argn("fuxiwlanfix", &fix, sizeof(fix))) {
@@ -5434,7 +5440,7 @@ wl_w15_run(void)
 	 * it - the MODE timeout diagnostic reads 0x200, i.e. enabled by nobody.
 	 * Set it read-modify-write right before MODE, the first request the
 	 * firmware has to answer with a response, and print the readback. */
-	{
+	if (wl_mhi_en_opt) {
 		uint32_t ctl = wl_mrd(0x38);
 
 		wl_mwr(0x38, ctl | 1u);

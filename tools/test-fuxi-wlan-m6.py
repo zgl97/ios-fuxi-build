@@ -127,7 +127,7 @@ static bool PE_parse_boot_argn(const char *name, void *out, int size) {
     if(!strcmp(name,"fuxiwlanltr")) { memcpy(out,&ltr_arg,size); return true; }
 if(!strcmp(name,"fuxiwlanchunk")) { memcpy(out,&chunk_arg,size); return true; }
     if(!strcmp(name,"fuxiwlanb2")) { memcpy(out,&b2_arg,size); return true; }
-    assert(!strcmp(name,"fuxiwlanoldiova")||!strcmp(name,"fuxiwlanm3pa")||!strcmp(name,"fuxiwlanm3src")||!strcmp(name,"fuxiwlanamss")||!strcmp(name,"fuxiwlanm3dump")||!strcmp(name,"fuxiwlanfmem")||!strcmp(name,"fuxiwlanfmem2")||!strcmp(name,"fuxiwlanm3raw")||!strcmp(name,"fuxiwlanm3first")||!strcmp(name,"fuxiwlanm3probe"));
+    assert(!strcmp(name,"fuxiwlanoldiova")||!strcmp(name,"fuxiwlanm3pa")||!strcmp(name,"fuxiwlanm3src")||!strcmp(name,"fuxiwlanamss")||!strcmp(name,"fuxiwlanm3dump")||!strcmp(name,"fuxiwlanfmem")||!strcmp(name,"fuxiwlanfmem2")||!strcmp(name,"fuxiwlanm3raw")||!strcmp(name,"fuxiwlanm3first")||!strcmp(name,"fuxiwlanm3probe")||!strcmp(name,"fuxiwlanmhien"));
     if(old_iova_present) memcpy(out,&old_iova_arg,size);
     return old_iova_present;
 }
