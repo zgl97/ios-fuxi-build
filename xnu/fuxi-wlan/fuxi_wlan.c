@@ -942,7 +942,7 @@ static unsigned wl_fmem_answer __attribute__((unused));
 static unsigned wl_fmem2;
 /* r752: the firmware ignored four address forms, so vary the record shape and
  * the order instead: bare-address TLV, and M3 before the BDF download. */
-static unsigned wl_m3_raw, wl_m3_first;
+static unsigned wl_m3_raw, wl_m3_first, wl_m3_probe;
 static bool wl_m3_pa;	/* 1: board data from board-2.bin */
 /* The firmware names its own crash window in RESPOND_MEM share_mem and gives the
  * hang_data offset/length in CAP. Keep those facts so the MODE timeout can read
@@ -1173,11 +1173,13 @@ wl_probe_configure(void)
 	unsigned fmem2 = 0;
 	PE_parse_boot_argn("fuxiwlanfmem2", &fmem2, sizeof(fmem2));
 	wl_fmem2 = fmem2;
-	unsigned m3raw = 0, m3first = 0;
+	unsigned m3raw = 0, m3first = 0, m3probe = 0;
 	PE_parse_boot_argn("fuxiwlanm3raw", &m3raw, sizeof(m3raw));
 	PE_parse_boot_argn("fuxiwlanm3first", &m3first, sizeof(m3first));
+	PE_parse_boot_argn("fuxiwlanm3probe", &m3probe, sizeof(m3probe));
 	wl_m3_raw = m3raw;
 	wl_m3_first = m3first;
+	wl_m3_probe = m3probe;
 		printf("FUXI WLAN: W14 board source %s\n", wl14_b2 ? "board-2.bin (by subsystem)" : wl14_bdf_name);
 	}
 	wl_bhie_fired = wl_amss_reached = false;
@@ -5308,6 +5310,26 @@ wl14_encode_bdf(struct wl12_encoder *e, const uint8_t *data,
 	return wl12_tlv(e, 0x14, remaining <= WL14_SEG, 1) || wl12_tlv(e, 0x15, type, 1);
 }
 
+/* r755 P1 control: 0x25 is the one message the firmware answered before AMSS
+ * (r753 txn 22 result 0). Send the same shape once before MHI M0 and once after
+ * it, so a missing reply afterwards isolates the endpoint state from the
+ * message itself — 0x3C and 0x2F have only ever been seen silent. The probe
+ * reads nothing and retries nothing; it is one segment and one bounded wait. */
+static int
+wl_m3p_probe_025(const char *tag)
+{
+	static struct wl12_encoder e;
+	static const uint8_t one = 0;
+	uint64_t wp0;
+	bzero(&e, sizeof(e)); e.len = 7;
+	wp0 = wl_channel(20)->wp;
+	if (wl14_encode_bdf(&e, &one, 1, 0, 0) || wl12_send(&e, 0x25, wl12_stage)) { return 1; }
+	int reply = wl12_wait_opt(3, 5000, tag);
+	printf("FUXI WLAN: W14 M3p probe %s m0 %u reply %d wp %#llx -> %#llx\n",
+	    tag, wl_mhi_m0() ? 1u : 0u, reply, wp0, wl_channel(20)->wp);
+	return reply;
+}
+
 static int
 wl14_download(const char *name, struct wl_dma *d, unsigned stage)
 {
@@ -5421,6 +5443,7 @@ wl_w14_run(void)
 		printf("FUXI WLAN: W14 pre-M3 endpoint %s after %u ms\n",
 		    wl_mhi_m0() ? "reached M0" : "still not M0 (talking anyway)", waited);
 	}
+	if (wl_m3_probe) { wl_m3p_probe_025("M3p probe pre-M0"); }
 	wl_m3p_start((unsigned)wl_tx_write);	/* r754: baseline is the ring BEFORE the publish */
 	if (wl_m3_raw) {
 		/* r752: r746/r751 proved the address form and the memory handshake are
@@ -5463,6 +5486,7 @@ wl_w14_run(void)
 		}
 	}
 	if (ready) { printf("FUXI WLAN: W14 no FW_READY indication; continuing to INI/CFG/MODE\n"); }
+	if (wl_m3_probe) { wl_m3p_probe_025("M3p probe post-M0"); }
 	if (wl_w15) {
 		printf("FUXI WLAN: W15 fw ready; starting WLAN INI/CFG/MODE\n");
 		wl12_stage = WL15_INI;

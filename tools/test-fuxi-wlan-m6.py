@@ -127,7 +127,7 @@ static bool PE_parse_boot_argn(const char *name, void *out, int size) {
     if(!strcmp(name,"fuxiwlanltr")) { memcpy(out,&ltr_arg,size); return true; }
 if(!strcmp(name,"fuxiwlanchunk")) { memcpy(out,&chunk_arg,size); return true; }
     if(!strcmp(name,"fuxiwlanb2")) { memcpy(out,&b2_arg,size); return true; }
-    assert(!strcmp(name,"fuxiwlanoldiova")||!strcmp(name,"fuxiwlanm3pa")||!strcmp(name,"fuxiwlanm3src")||!strcmp(name,"fuxiwlanamss")||!strcmp(name,"fuxiwlanm3dump")||!strcmp(name,"fuxiwlanfmem")||!strcmp(name,"fuxiwlanfmem2")||!strcmp(name,"fuxiwlanm3raw")||!strcmp(name,"fuxiwlanm3first"));
+    assert(!strcmp(name,"fuxiwlanoldiova")||!strcmp(name,"fuxiwlanm3pa")||!strcmp(name,"fuxiwlanm3src")||!strcmp(name,"fuxiwlanamss")||!strcmp(name,"fuxiwlanm3dump")||!strcmp(name,"fuxiwlanfmem")||!strcmp(name,"fuxiwlanfmem2")||!strcmp(name,"fuxiwlanm3raw")||!strcmp(name,"fuxiwlanm3first")||!strcmp(name,"fuxiwlanm3probe"));
     if(old_iova_present) memcpy(out,&old_iova_arg,size);
     return old_iova_present;
 }
@@ -1164,7 +1164,8 @@ def main():
     # r753: the rp/wp probe is wired into the M3 wait and stays read-only; a
     # dropped tick, a silent verdict or a device write is a regression.
     for needle in ('wl_m3p_start(', 'wl_m3p_stop(', 'wl_m3p_tick(ms)',
-                   'consumed-ahead', 'rp-in-ring', 'M3p result', 'M3p pre-send'):
+                   'consumed-ahead', 'rp-in-ring', 'M3p result', 'M3p pre-send',
+                   'M3p probe pre-M0', 'M3p probe post-M0', 'fuxiwlanm3probe'):
         assert needle in driver, 'r753 probe missing: %s' % needle
     probe_block = driver.split('/* r753: "was the 0x3C TRE read?"', 1)[1] \
         .split('static int\nwl12_host_cap', 1)[0]
