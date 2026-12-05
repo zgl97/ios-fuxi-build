@@ -3727,6 +3727,28 @@ wl16_snapshot(const char *phase)
 			    (unsigned)((ev->d1 >> 16) & 255), (unsigned)(ev->d0 & 0xffff));
 		}
 	}
+
+	/* r760: the QMI reply may be sitting in the IPCR RX buffer ring and being
+	 * rejected by the parser. Print the ring head plus each buffer's first
+	 * words, read-only, so the next pass can tell "answered but filtered" from
+	 * "never answered at all". */
+	{
+		uint64_t rb = wl_ipcr.iova + WL_IPCR_RXR;
+		uint64_t lo = wl_ipcr.iova + WL_IPCR_RXBUF;
+
+		printf("FUXI WLAN: W16 RX raw host read %u write %u base %#llx buf %#llx\n",
+		    wl_rx_read, wl_rx_write, rb, lo);
+		for (unsigned j = 0; j < 8; j++) {
+			unsigned slot = (wl_rx_read + j) % WL_IPCR_N;
+			const struct wl_tre *tre = &wl_ipcr_ring(WL_IPCR_RXR)[slot];
+			if (!tre->ptr || tre->ptr < lo || tre->ptr >= lo + WL_IPCR_N*WL_IPCR_MTU) { continue; }
+			const uint8_t *p = (const uint8_t *)(wl_ipcr.va + (tre->ptr - wl_ipcr.iova));
+
+			printf("FUXI WLAN: W16 RX raw [%u] ptr %#llx d0 %#x len %u hdr %08x %08x %08x %08x\n",
+			    slot, tre->ptr, tre->d0, (unsigned)(tre->d0 & 0xffff),
+			    wl_get32(p), wl_get32(p + 4), wl_get32(p + 8), wl_get32(p + 12));
+		}
+	}
 }
 
 static int

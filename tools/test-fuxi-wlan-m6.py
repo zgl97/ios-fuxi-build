@@ -1189,6 +1189,14 @@ def main():
         .split('\n}\n', 1)[0]
     for banned in ('wl_mwr', '->rp =', '->wp =', 'wl_er_read[r] ='):
         assert banned not in ev_block, 'r759 event dump must stay read-only: %s' % banned
+    # r760: with the event rings drained the only unseen black box is the IPCR
+    # RX buffer ring - the reply may be present but rejected by the parser.
+    for needle in ('W16 RX raw host read', 'W16 RX raw [%u] ptr'):
+        assert needle in driver, 'r760 RX dump missing: %s' % needle
+    rx_block = driver.split('/* r760: the QMI reply may be sitting', 1)[1] \
+        .split('\n}\n', 1)[0]
+    for banned in ('wl_mwr', '->rp =', '->wp =', 'wl_rx_read ='):
+        assert banned not in rx_block, 'r760 RX dump must stay read-only: %s' % banned
     patch = (ROOT / 'xnu/patches/0099-fuxi-wlan.patch').read_text()
     added = patch.split('+++ b/bsd/dev/fuxi_wlan.c\n', 1)[1].split('\n--- a/', 1)[0]
     count = re.match(r'@@ -0,0 \+1,(\d+) @@\n', added)
