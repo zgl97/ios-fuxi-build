@@ -810,6 +810,7 @@ static bool wl16_large, wl16_redrive;
 static unsigned wl_fix_bits;
 static bool wl_phycap_opt;
 static bool wl_mhi_en_opt;
+static unsigned wl_mode_form;
 static unsigned wl17_bits;
 static unsigned wl17_phy17_len;
 static uint64_t wl17_phy17_val;
@@ -1093,6 +1094,7 @@ wl_probe_configure(void)
 		unsigned mhien = 0;
 
 		if (PE_parse_boot_argn("fuxiwlanmhien", &mhien, sizeof(mhien))) { wl_mhi_en_opt = mhien != 0; }
+		if (PE_parse_boot_argn("fuxiwlanmodeform", &mhien, sizeof(mhien))) { wl_mode_form = mhien; }
 	}
 	{
 		int fix = 0;
@@ -5449,7 +5451,8 @@ wl_w15_run(void)
 		    ctl, ctl | 1u, wl_mrd(0x38));
 	}
 	printf("FUXI WLAN: W15 wlan mode normal hw_debug 0\n");
-	if (wl12_tlv(&e, 1, 0, 4) || wl12_tlv(&e, 0x10, 0, 1) ||
+	if (wl12_tlv(&e, 1, 0, 4) ||
+	    (wl_mode_form == 1 ? 0 : wl12_tlv(&e, 0x10, 0, wl_mode_form == 2 ? 4 : 1)) ||
 	    wl_rails_on(2, "late before WLAN_MODE") ||
 	    wl12_send(&e, 0x22, WL15_MODE) || wl12_wait(0, "WLAN_MODE reply") ||
 	    wl_w11_drain("W15 MODE TX drain") || wl_w11_guard()) { return 1; }
