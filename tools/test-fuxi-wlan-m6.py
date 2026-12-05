@@ -1171,6 +1171,14 @@ def main():
         .split('static int\nwl12_host_cap', 1)[0]
     for banned in ('wl_mwr', '->rp =', '->wp =', 'wl16_kick'):
         assert banned not in probe_block, 'r753 probe must stay read-only: %s' % banned
+    board = (ROOT / 'xnu/fuxi-wlan/fuxi_wlan_board.c').read_text()
+    # r758: the QCA board payload is length-prefixed, and its ELF headers stop
+    # 32 bytes short of that length (trailing hash blob). Sizing the download
+    # from the ELF headers alone truncates the hash; the firmware then answers
+    # nothing after the BDF, which is exactly the r719..r756 silence.
+    for needle in ('wl_b2_paylen(', 'wl_b2_paylen(c, bytes, at)',
+                   'if (plen > size) { size = plen; }'):
+        assert needle in board, 'r758 board-2 payload length missing: %s' % needle
     patch = (ROOT / 'xnu/patches/0099-fuxi-wlan.patch').read_text()
     added = patch.split('+++ b/bsd/dev/fuxi_wlan.c\n', 1)[1].split('\n--- a/', 1)[0]
     count = re.match(r'@@ -0,0 \+1,(\d+) @@\n', added)

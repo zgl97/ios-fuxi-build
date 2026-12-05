@@ -874,6 +874,23 @@ wl_b2_elf_tail(const uint8_t *elf, size_t avail)
 }
 
 /*
+ * r758: the board payload is length-prefixed - a u32 sits immediately before
+ * the ELF - and QCA appends a 32-byte hash blob past the last section header.
+ * Sizing from the ELF headers alone therefore truncates that blob, after which
+ * the firmware accepts the download but answers nothing (the r719..r756
+ * silence). Prefer the container's own length when it is larger and sane.
+ */
+static size_t
+wl_b2_paylen(const uint8_t *c, size_t bytes, size_t at)
+{
+	if (at < 4 || at > bytes) { return 0; }
+
+	uint32_t plen = wl_b2_le32(c + at - 4);
+	if (plen < 4096 || (size_t)plen > bytes - at) { return 0; }
+	return (size_t)plen;
+}
+
+/*
  * Pick the entry whose descriptor matches this endpoint's subsystem pair.
  * prefer_id is the QMI board id when CAP reports one; otherwise the container's
  * generic 255 entry is the fallback ath12k itself uses.
@@ -917,6 +934,8 @@ wl_b2_select(const uint8_t *c, size_t bytes, uint16_t sv, uint16_t sd, unsigned 
 		}
 		if (!at) { continue; }
 		size_t size = wl_b2_elf_tail(c + at, bytes - at);
+		size_t plen = wl_b2_paylen(c, bytes, at);
+		if (plen > size) { size = plen; }
 		if (!size) { continue; }
 		if (bid == prefer_id) {
 			*out = c + at; *out_size = size; *out_desc = desc; *out_desc_len = dlen;
