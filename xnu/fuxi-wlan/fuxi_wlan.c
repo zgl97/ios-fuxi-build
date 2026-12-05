@@ -5456,7 +5456,8 @@ wl_w15_run(void)
 	    ((wl_mode_form == 4 || wl_mode_form == 5) ? (wl12_tlv(&e, 0x10, 0, 1) || wl12_tlv(&e, 0x02, 0, wl_mode_form == 5 ? 1 : 4)) :
 	     wl12_tlv(&e, wl_mode_form == 3 ? 0x02 : 0x10, 0, (wl_mode_form == 2 || wl_mode_form == 3) ? 4 : 1))) ||
 	    wl_rails_on(2, "late before WLAN_MODE") ||
-	    wl12_send(&e, 0x22, WL15_MODE) || wl12_wait(0, "WLAN_MODE reply") ||
+	    wl12_send(&e, 0x22, WL15_MODE) ||
+	    (wl_mode_form == 6 ? 0 : wl12_wait(0, "WLAN_MODE reply")) ||
 	    wl_w11_drain("W15 MODE TX drain") || wl_w11_guard()) { return 1; }
 	printf("FUXI WLAN: W15 wlan mode normal ok; stop before CE/HTC\n");
 	wl16_snapshot("MODE reply");
