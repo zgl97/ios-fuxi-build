@@ -98,9 +98,12 @@ static void dev_work(void) {
     uint64_t tb=wl_ipcr.iova;
     while(tx->wp && tx->wp!=tb+16*dev_tx) {
         struct wl_tre *tre=(void *)(wl_ipcr.va+16*dev_tx);
-        assert(tre->d1==0x20200 && tre->d0>=32 && tre->d0<=256);
+        assert(tre->d1==0x20200 && tre->d0>=8 && tre->d0<=256);
         assert(tre->ptr==wl_ipcr.iova+0x1000+4096*dev_tx);
         const uint8_t *p=(void *)(wl_ipcr.va+tre->ptr-wl_ipcr.iova);
+        /* A raw HTC CONNECT_SERVICE is eight bytes and carries no QMI header;
+         * the model does not answer it, so it is consumed without a reply. */
+        if(tre->d0==8 && (get32(p)&0xffffu)==2) {dev_tx=next(dev_tx,16);tx->rp=tb+16*dev_tx;continue;}
         assert(get32(p)==1 && get32(p+8)==1 && get32(p+16)==0);
         unsigned type=get32(p+4), len=get32(p+20);packets++;
         assert(tre->d0==32+((len+3)&~3u));

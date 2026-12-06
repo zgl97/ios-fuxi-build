@@ -793,6 +793,7 @@ static unsigned wl18_r2;
 static unsigned wl18_sh;
 /* fuxiwlance=12 dumps the recent transfer events after the observation window. */
 static unsigned wl18_ev;
+static unsigned wl18_htc;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
  * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1191,7 +1192,7 @@ wl_probe_configure(void)
 		variant = 0;
 		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 		if (ce) {
-			if (variant < 0 || variant > 12) { wl_variant_invalid = true; }
+			if (variant < 0 || variant > 13) { wl_variant_invalid = true; }
 			else {
 				wl18_ce = (variant >= 1 && variant <= 11) ? 1u : 0u;
 				wl18_dump = variant == 2;
@@ -1204,6 +1205,7 @@ wl_probe_configure(void)
 				wl18_r2 = variant == 10;
 				wl18_sh = variant == 11;
 				wl18_ev = variant == 12;
+		wl18_htc = variant == 13;
 			}
 			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring, 10 CE host pointers, 11 WCSS shadows, 12 event dump) valid %u\n",
 			    variant, !wl_variant_invalid);
@@ -5740,6 +5742,51 @@ wl18_events_dump(void)
 	    wl16_dbmode[0], wl16_dbmode[1]);
 	return 0;
 }
+/* fuxiwlance=13 answers the HTC READY the firmware already sent: one
+ * CONNECT_SERVICE for the reserved control service on channel 20, then the
+ * control ring is read back for the CONNECT_SERVICE_RESP record. Layouts are
+ * ath12k htc.h: msg_svc_id = (SERVICE_ID << 16) | MESSAGEID, flags_len carries
+ * the connection flags (BIT(3) disables credit flow control for QMI control). */
+#define WL18_HTC_SVC_CTRL 0x0001u
+#define WL18_HTC_MSG_CONNECT 0x0002u
+#define WL18_HTC_MSG_CONN_RESP 0x0003u
+#define WL18_HTC_FLAG_NO_CREDIT 0x0008u
+#define WL18_HTC_TRIES 60u
+
+static int
+wl18_htc_connect(void)
+{
+	uint32_t req[2];
+
+	req[0] = (WL18_HTC_SVC_CTRL << 16) | WL18_HTC_MSG_CONNECT;
+	req[1] = WL18_HTC_FLAG_NO_CREDIT;
+	printf("FUXI WLAN: W18 htc connect svc %#x words %#x %#x\n",
+	    WL18_HTC_SVC_CTRL, req[0], req[1]);
+	if (wl_ipcr_send((const uint8_t *)req, sizeof(req))) { return 1; }
+	printf("FUXI WLAN: W18 htc connect sent on ch 20\n");
+
+	for (unsigned t = 0; t < WL18_HTC_TRIES; t++) {
+		struct wl_tre *ring = wl_ipcr_ring(WL_IPCR_RXR);
+
+		wl_sleep(20);
+		for (unsigned i = 0; i < WL_IPCR_N; i++) {
+			uint64_t addr = ring[i].ptr;
+			uint32_t len = ring[i].d0 & 0xffffu;
+			uint32_t *msg = len >= 8 ? wl18_iova_va(addr, 16) : NULL;
+			unsigned id;
+
+			if (!msg) { continue; }
+			id = msg[0] & 0xffffu;
+			if (id != WL18_HTC_MSG_CONN_RESP) { continue; }
+			printf("FUXI WLAN: W18 htc resp svc %#x status %#x ep %#x max %#x word %#x\n",
+			    (msg[0] >> 16) & 0xffffu, msg[1] & 0xffu,
+			    (msg[1] >> 8) & 0xffu, (msg[1] >> 16) & 0xffffu, msg[2]);
+			return 0;
+		}
+	}
+	printf("FUXI WLAN: W18 htc connect no response\n");
+	return 0;
+}
 /* fuxiwlance=11 reads the 36 WCSS shadow addresses the CONFIG message publishes.
  * The firmware owns its own indices there, so a non-zero word means the firmware
  * has actually moved that ring; all zeros means the ring is still untouched. */
@@ -6016,6 +6063,7 @@ wl_w15_run(void)
 		wl_sleep(10);
 	}
 	if (wl18_ev) { (void)wl18_events_dump(); }
+	if (wl18_htc) { if (wl18_htc_connect()) { return 1; } }
 	return wl_w11_events() || wl_w11_guard();
 }
 

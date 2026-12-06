@@ -331,6 +331,14 @@ int main(void) {
     assert(strstr(logbuf,"W18 ring programmed"));
     assert(strstr(logbuf,"W18 ring base 0x1b80000 programmed 4 restored 4"));
     check_no_ce();contain();
+    /* fuxiwlance=13 answers the HTC READY the firmware already sent: one
+     * CONNECT_SERVICE for the reserved control service on ch 20. */
+    ce_arg=13;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"W18 CE/HTC continue 13"));
+    assert(strstr(logbuf,"W18 htc connect svc 0x1 words 0x10002 0x8"));
+    assert(strstr(logbuf,"W15 complete; keep requested"));
+    contain();
     ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
      * Failed M3 or ath11k 0x21 alone must never reach WLAN_INI. */
