@@ -63,6 +63,7 @@ typedef void *event_t;
 #define UIO_READ 0
 #define UIO_SYSSPACE 0
 #define WL_BAR0 0x60400000ull
+#define WL_BAR0_END 0x605fffffull
 #define WL_EPCFG 0x60100000ull
 #define WL_DBI 0x60000000ull
 #define WL_PARF 0x1c00000ull
@@ -86,6 +87,8 @@ static int old_iova_arg;
 static bool old_iova_present;
 static int clock_arg, iboff_arg;
 static int aspm_arg, stop22_arg, keep_arg, qrtr_arg, mlo_arg, ltr_arg, chunk_arg, b2_arg;
+static int ce_arg;
+static bool ce_present;
 static int fix_arg;
 static bool fix_present;
 static bool mlo_present;
@@ -127,6 +130,7 @@ static bool PE_parse_boot_argn(const char *name, void *out, int size) {
     if(!strcmp(name,"fuxiwlanltr")) { memcpy(out,&ltr_arg,size); return true; }
 if(!strcmp(name,"fuxiwlanchunk")) { memcpy(out,&chunk_arg,size); return true; }
     if(!strcmp(name,"fuxiwlanb2")) { memcpy(out,&b2_arg,size); return true; }
+    if(!strcmp(name,"fuxiwlance")) { memcpy(out,&ce_arg,size); return ce_present; }
     assert(!strcmp(name,"fuxiwlanoldiova")||!strcmp(name,"fuxiwlanm3pa")||!strcmp(name,"fuxiwlanm3src")||!strcmp(name,"fuxiwlanamss")||!strcmp(name,"fuxiwlanm3dump")||!strcmp(name,"fuxiwlanfmem")||!strcmp(name,"fuxiwlanfmem2")||!strcmp(name,"fuxiwlanm3raw")||!strcmp(name,"fuxiwlanm3first")||!strcmp(name,"fuxiwlanm3probe")||!strcmp(name,"fuxiwlanmhien")||!strcmp(name,"fuxiwlanmodeform"));
     if(old_iova_present) memcpy(out,&old_iova_arg,size);
     return old_iova_present;
@@ -220,6 +224,16 @@ static void raw_pwr(uint64_t pa, uint32_t v) {
         setreg(WL_BAR0+0x268,(2u<<30)|(v & 0x3fffffff));
         setreg(WL_BAR0+0x128,2);
     }
+}
+/* The milestone-5 slice starts at line 726, after fw_access/fw_safe_rd32; the
+ * W18 CE survey needs the same fault-contained read, so the slice gets an
+ * equivalent built on wl_prd and the shared fw_faults counter. */
+static uint32_t fw_safe_rd32(uint64_t pa, uint32_t *faulted)
+{
+	unsigned before = fw_faults;
+	uint32_t value = wl_prd(pa);
+	*faulted = fw_faults != before;
+	return *faulted ? 0 : value;
 }
 static void wl_pwr(uint64_t pa, uint32_t v) { if (wl_link_refused(pa)) {fw_faults++; return;} if (!fw_faults) raw_pwr(pa,v); }
 static uintptr_t fw_va(uint64_t pa) { return pa; }

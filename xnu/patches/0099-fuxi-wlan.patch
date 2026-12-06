@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6442 @@
+@@ -0,0 +1,6493 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -787,6 +787,11 @@
 + * data can only have been delivered by the lane that speaks QMI. */
 +static bool wl_stack_late;
 +static unsigned wl15_variant, wl16_variant, wl12_mlo_variant;
++/* fuxiwlance=1 turns the W15 stop into a knob: the lane continues past the stop
++ * and runs the read-only CE reachability survey. Nothing is written, no ring is
++ * allocated and no DMA is armed; the survey only names where CE lives so the
++ * next change can program registers that have actually been observed. */
++static unsigned wl18_ce;
 +static unsigned wl_rails_variant;
 +/* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
 + * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1181,6 +1186,14 @@
 +		if (variant) {
 +			printf("FUXI WLAN: W16 variant %d large-IPCR %u doorbell-redrive %u diagnostics %u valid %u\n",
 +			    variant, wl16_large, wl16_redrive, !!wl16_variant, !wl_variant_invalid);
++		}
++		variant = 0;
++		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
++		if (ce) {
++			if (variant < 0 || variant > 1) { wl_variant_invalid = true; }
++			else { wl18_ce = (unsigned)variant; }
++			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only CE survey) valid %u\n",
++			    variant, !wl_variant_invalid);
 +		}
 +	}
 +	wl_stop22 = stop22 == 1; wl_keep = keep == 1;
@@ -5443,6 +5456,40 @@
 +	return 0;
 +}
 +
++/* r774: fuxiwlance=1 turns the W15 stop into a knob. The first question is not
++ * a write but a map: ath12k programs CE rings at host BAR0 offsets nothing in
++ * this driver has ever established, so walk BAR0 once at the 4 KiB granularity
++ * the window allocates and report the pages that are neither blank nor
++ * all-ones. Reads are fault contained by fw_access, so a page outside the
++ * mapping is skipped and counted instead of aborting the boot. The walk is
++ * bounded at 512 pages, never arms a DMA and never writes a register. */
++#define WL18_CE_STRIDE 0x1000u
++#define WL18_CE_PAGES  ((WL_BAR0_END - WL_BAR0 + 1) / WL18_CE_STRIDE)
++#define WL18_CE_PRINT  32u
++
++static int
++wl18_ce_survey(void)
++{
++	unsigned live = 0, blank = 0, printed = 0;
++	unsigned faults = fw_faults;
++
++	for (unsigned i = 0; i < WL18_CE_PAGES; i++) {
++		uint32_t faulted = 0;
++		uint32_t word = fw_safe_rd32((uint64_t)WL_BAR0 + (uint64_t)i * WL18_CE_STRIDE, &faulted);
++
++		if (faulted) { continue; }
++		if (word == 0 || word == ~0u) { blank++; continue; }
++		live++;
++		if (printed++ < WL18_CE_PRINT) {
++			printf("FUXI WLAN: W18 CE page +%#06x word %#x\n", i * WL18_CE_STRIDE, word);
++		}
++	}
++	printf("FUXI WLAN: W18 CE survey pages %u live %u blank %u more %u faults %u\n",
++	    (unsigned)WL18_CE_PAGES, live, blank, live > printed ? live - printed : 0u,
++	    fw_faults - faults);
++	return 0;
++}
++
 +/* Firmware-start QMI only: no CE allocation, register programming, HTC or WMI.
 + * Adapted from Linux ath12k qmi.c (BSD-3-Clause-Clear), v6.12,
 + * ath12k_qmi_firmware_start: INI -> CFG -> MODE, one reply at a time. */
@@ -5491,8 +5538,12 @@
 +	    wl12_send(&e, 0x22, WL15_MODE) ||
 +	    (wl_mode_form == 6 ? 0 : wl12_wait(0, "WLAN_MODE reply")) ||
 +	    wl_w11_drain("W15 MODE TX drain") || wl_w11_guard()) { return 1; }
-+	printf("FUXI WLAN: W15 wlan mode normal ok; stop before CE/HTC\n");
++	printf("FUXI WLAN: W15 wlan mode normal ok; %s\n",
++	    wl18_ce ? "continue into CE/HTC" : "stop before CE/HTC");
 +	wl16_snapshot("MODE reply");
++	/* The stop is now a knob: survey answers where CE lives before any ring is
++	 * programmed, so the next change writes registers it has actually named. */
++	if (wl18_ce && wl18_ce_survey()) { return 1; }
 +	wl12_stage = WL15_OBSERVE;
 +	printf("FUXI WLAN: W15 observing indications 2000 ms (reported only)\n");
 +	/* Transport consumes/reposts IPCR RX buffers as usual, but indication

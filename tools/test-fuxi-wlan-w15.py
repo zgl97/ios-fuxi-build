@@ -219,6 +219,25 @@ int main(void) {
         if(keep){wl_finish(28);assert(ne==before && !frees);contain();}
         else {wl_finish(28);assert(frees==allocations);dev_on=false;}
     }
+    /* fuxiwlance=1 turns the stop into a knob: the lane continues into CE and
+     * surveys BAR0 read-only. No allocation, no ring program, no write; the
+     * default still stops on the historical line. */
+    for(unsigned ce=0;ce<=1;ce++) {
+        ce_present=true;ce_arg=(int)ce;
+        boot15(0,true);int error=finish_step();
+        assert(!error && wl_w11_ok && seen15==3);
+        if(ce) {
+            assert(strstr(logbuf,"continue into CE/HTC"));
+            assert(!strstr(logbuf,"stop before CE/HTC"));
+            assert(strstr(logbuf,"W18 CE survey pages 512"));
+            assert(observe_ticks==200);
+        } else {
+            assert(strstr(logbuf,"W15 wlan mode normal ok; stop before CE/HTC"));
+            assert(!strstr(logbuf,"W18 CE survey"));
+        }
+        check_no_ce();contain();
+    }
+    ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
      * Failed M3 or ath11k 0x21 alone must never reach WLAN_INI. */
     const unsigned inherited[]={9,10,11,12,21};
