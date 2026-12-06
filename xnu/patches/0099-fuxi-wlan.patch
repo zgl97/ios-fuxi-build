@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6938 @@
+@@ -0,0 +1,6953 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -5709,11 +5709,26 @@
 +		lines++;
 +		printf("FUXI WLAN: W18 ev %u ch %u type %#x cc %u bytes %u ptr %#llx d1 %#llx\n",
 +		    i, ch, type, cc, bytes, ev.ptr, ev.d1);
-+		if (bytes && ev.ptr >= wl_contexts.iova &&
-+		    ev.ptr + bytes <= wl_contexts.iova + wl_contexts.size) {
-+			uint32_t *payload = (void *)(wl_contexts.va + (ev.ptr - wl_contexts.iova));
-+			printf("FUXI WLAN: W18 ev %u payload %08x %08x %08x %08x\n", i,
-+			    payload[0], payload[1], payload[2], payload[3]);
++		if (bytes) {
++			struct wl_dma *const dmas[] = { &wl_contexts, &wl_tables, &wl_vectors,
++			    &wl_rxvectors, &wl_rddm };
++			struct wl_dma *owner = NULL;
++
++			for (unsigned d = 0; d < sizeof(dmas) / sizeof(dmas[0]); d++) {
++				if (dmas[d]->va && ev.ptr >= dmas[d]->iova &&
++				    ev.ptr + bytes <= dmas[d]->iova + dmas[d]->size) {
++					owner = dmas[d];
++					break;
++				}
++			}
++			if (!owner) {
++				printf("FUXI WLAN: W18 ev %u payload %#llx bytes %u unmapped\n",
++				    i, ev.ptr, bytes);
++			} else {
++				uint32_t *pay = (void *)(owner->va + (ev.ptr - owner->iova));
++				printf("FUXI WLAN: W18 ev %u payload %08x %08x %08x %08x %08x %08x\n",
++				    i, pay[0], pay[1], pay[2], pay[3], pay[4], pay[5]);
++			}
 +		}
 +	}
 +	printf("FUXI WLAN: W18 ev dump lines %u xfers %u/%u oob %u/%u dbmode %u/%u\n",
