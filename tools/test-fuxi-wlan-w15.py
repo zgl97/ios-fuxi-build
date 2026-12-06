@@ -159,8 +159,10 @@ static void boot15(unsigned c,bool keep) {
 }
 static void check_no_ce(void) {
     assert(allocations==start_allocations);
-    /* No CE/non-CE ring register programming or memory freeing after INI.
-     * The only writes are normal MHI IPCR doorbells and event credits. */
+    /* No CE/non-CE ring programming or memory freeing after INI. The only
+     * writes are normal MHI IPCR doorbells, event credits, the WCSS window
+     * selector and the two CE0 source base words the fuxiwlance=8 probe pokes
+     * and restores. */
     for(unsigned i=start_event;i<ne;i++) {
         assert(events[i].kind!='A' && events[i].kind!='F');
         if(events[i].kind!='W')continue;
@@ -168,6 +170,7 @@ static void check_no_ce(void) {
         assert(p==WL_BAR0+0x3a0 || p==WL_BAR0+0x3a4 ||
                p==WL_BAR0+0x38 || p==WL_BAR0+0x3a8 || p==WL_BAR0+0x3ac ||
                p==WL_BAR0+0x310c ||
+               p==WL_BAR0+0x80000 || p==WL_BAR0+0x80004 ||
                p==WL_BAR0+0x700 || p==WL_BAR0+0x704 ||
                p==WL_BAR0+0x708 || p==WL_BAR0+0x70c);
     }
@@ -285,6 +288,18 @@ int main(void) {
     assert(strstr(logbuf,"W18 CE/HTC continue 7"));
     assert(strstr(logbuf,"W18 blk S +000000"));
     assert(strstr(logbuf,"W18 blk base 0x1b80000"));
+    check_no_ce();contain();
+    /* fuxiwlance=8 makes the first controlled CE write: one source ring base
+     * register poked with a recognisable value, read back, then restored. The
+     * ring size field is never touched, so nothing can be fetched. */
+    ce_arg=8;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"W18 CE/HTC continue 8"));
+    assert(strstr(logbuf,"W18 wr +0x000 0xdeadb000 -> 0xdeadb000 matched"));
+    assert(strstr(logbuf,"W18 wr restore +0x000"));
+    assert(strstr(logbuf,"W18 wr base 0x1b80000 matched 1 restored 1"));
+    assert(strstr(logbuf,"W18 wr +0x000 0xdeadb000 -> 0xdeadb000 matched"));
+    assert(strstr(logbuf,"W18 wr base 0x1b80000 matched 1 restored 1"));
     check_no_ce();contain();
     ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
