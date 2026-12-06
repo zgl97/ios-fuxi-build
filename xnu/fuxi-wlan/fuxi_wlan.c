@@ -789,6 +789,8 @@ static unsigned wl18_wr;
 static unsigned wl18_ring;
 /* fuxiwlance=10 reads the host-pointer rows of the CE0 source/destination blocks. */
 static unsigned wl18_r2;
+/* fuxiwlance=11 reads the WCSS shadow addresses the CONFIG message publishes. */
+static unsigned wl18_sh;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
  * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1187,7 +1189,7 @@ wl_probe_configure(void)
 		variant = 0;
 		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 		if (ce) {
-			if (variant < 0 || variant > 10) { wl_variant_invalid = true; }
+			if (variant < 0 || variant > 11) { wl_variant_invalid = true; }
 			else {
 				wl18_ce = variant ? 1u : 0u;
 				wl18_dump = variant == 2;
@@ -1198,8 +1200,9 @@ wl_probe_configure(void)
 				wl18_wr = variant == 8;
 				wl18_ring = variant == 9;
 				wl18_r2 = variant == 10;
+				wl18_sh = variant == 11;
 			}
-			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring, 10 CE host pointers) valid %u\n",
+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring, 10 CE host pointers, 11 WCSS shadows) valid %u\n",
 			    variant, !wl_variant_invalid);
 		}
 	}
@@ -5648,6 +5651,29 @@ wl18_ce_window(void)
 	return 0;
 }
 
+/* fuxiwlance=11 reads the 36 WCSS shadow addresses the CONFIG message publishes.
+ * The firmware owns its own indices there, so a non-zero word means the firmware
+ * has actually moved that ring; all zeros means the ring is still untouched. */
+static int
+wl18_shadow(void)
+{
+	unsigned written = 0, dead = 0, faults = fw_faults;
+
+	for (unsigned i = 0; i < 36; i++) {
+		uint32_t addr = wl15_shadow_v3[i], word = 0;
+
+		if (wl_soc_read(addr, &word)) {
+			printf("FUXI WLAN: W18 sh +%#09x unreadable\n", addr);
+			continue;
+		}
+		if (word == WL18_DEAD) { dead++; continue; }
+		if (word) { written++; }
+		printf("FUXI WLAN: W18 sh +%#09x %#x\n", addr, word);
+	}
+	printf("FUXI WLAN: W18 sh probe 36 written %u dead %u faults %u\n",
+	    written, dead, fw_faults - faults);
+	return 0;
+}
 /* fuxiwlance=10 reads the host-pointer half of the CE0 source and destination
  * blocks. The block scan stops at +0x400/+0x404, and the two words a source ring
  * would use for its host pointers are maintained by hardware, so the remaining
@@ -5888,7 +5914,7 @@ wl_w15_run(void)
 	/* The stop is now a knob: survey answers where CE lives before any ring is
 	 * programmed, so the next change writes registers it has actually named. */
 	if (wl18_ce) {
-		int error = wl18_r2 ? wl18_ce_r2() : wl18_ring ? wl18_ce_ring() : wl18_wr ? wl18_ce_write() : wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
+		int error = wl18_sh ? wl18_shadow() : wl18_r2 ? wl18_ce_r2() : wl18_ring ? wl18_ce_ring() : wl18_wr ? wl18_ce_write() : wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
 		    (wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey()));
 		if (error) { return 1; }
 	}
