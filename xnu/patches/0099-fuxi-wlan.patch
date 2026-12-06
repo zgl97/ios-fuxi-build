@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6899 @@
+@@ -0,0 +1,6938 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -823,6 +823,8 @@
 +static unsigned wl18_r2;
 +/* fuxiwlance=11 reads the WCSS shadow addresses the CONFIG message publishes. */
 +static unsigned wl18_sh;
++/* fuxiwlance=12 dumps the recent transfer events after the observation window. */
++static unsigned wl18_ev;
 +static unsigned wl_rails_variant;
 +/* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
 + * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1221,9 +1223,9 @@
 +		variant = 0;
 +		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 +		if (ce) {
-+			if (variant < 0 || variant > 11) { wl_variant_invalid = true; }
++			if (variant < 0 || variant > 12) { wl_variant_invalid = true; }
 +			else {
-+				wl18_ce = variant ? 1u : 0u;
++				wl18_ce = (variant >= 1 && variant <= 11) ? 1u : 0u;
 +				wl18_dump = variant == 2;
 +				wl18_map = variant == 3;
 +				wl18_ptr = variant == 5;
@@ -1233,8 +1235,9 @@
 +				wl18_ring = variant == 9;
 +				wl18_r2 = variant == 10;
 +				wl18_sh = variant == 11;
++				wl18_ev = variant == 12;
 +			}
-+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring, 10 CE host pointers, 11 WCSS shadows) valid %u\n",
++			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring, 10 CE host pointers, 11 WCSS shadows, 12 event dump) valid %u\n",
 +			    variant, !wl_variant_invalid);
 +		}
 +	}
@@ -5683,6 +5686,41 @@
 +	return 0;
 +}
 +
++/* fuxiwlance=12 dumps the most recent transfer events after the observation
++ * window: a TRE per line plus the first four words behind its pointer, so a
++ * zero-length notification can be told apart from one that carries data. */
++static int
++wl18_events_dump(void)
++{
++	struct wl_tre *ring = (void *)(wl_contexts.va + WL_ER1);
++	unsigned last = wl_er_read[1] & 255u, lines = 0;
++
++	if (!wl_contexts.va) {
++		printf("FUXI WLAN: W18 ev no event ring\n");
++		return 0;
++	}
++	for (unsigned slot = 0; slot < 12; slot++) {
++		unsigned i = (last + 256u - 12u + slot) & 255u;
++		struct wl_tre ev = ring[i];
++		unsigned ch = (unsigned)(ev.d1 >> 24), type = (unsigned)(ev.d1 >> 16) & 255u;
++		unsigned cc = (unsigned)(ev.d0 >> 24), bytes = (unsigned)ev.d0 & 0xffffu;
++
++		if (!ev.d0 && !ev.d1 && !ev.ptr) { continue; }
++		lines++;
++		printf("FUXI WLAN: W18 ev %u ch %u type %#x cc %u bytes %u ptr %#llx d1 %#llx\n",
++		    i, ch, type, cc, bytes, ev.ptr, ev.d1);
++		if (bytes && ev.ptr >= wl_contexts.iova &&
++		    ev.ptr + bytes <= wl_contexts.iova + wl_contexts.size) {
++			uint32_t *payload = (void *)(wl_contexts.va + (ev.ptr - wl_contexts.iova));
++			printf("FUXI WLAN: W18 ev %u payload %08x %08x %08x %08x\n", i,
++			    payload[0], payload[1], payload[2], payload[3]);
++		}
++	}
++	printf("FUXI WLAN: W18 ev dump lines %u xfers %u/%u oob %u/%u dbmode %u/%u\n",
++	    lines, wl16_xfers[0], wl16_xfers[1], wl16_oob[0], wl16_oob[1],
++	    wl16_dbmode[0], wl16_dbmode[1]);
++	return 0;
++}
 +/* fuxiwlance=11 reads the 36 WCSS shadow addresses the CONFIG message publishes.
 + * The firmware owns its own indices there, so a non-zero word means the firmware
 + * has actually moved that ring; all zeros means the ring is still untouched. */
@@ -5958,6 +5996,7 @@
 +		if (wl_w11_events()) { return 1; }
 +		wl_sleep(10);
 +	}
++	if (wl18_ev) { (void)wl18_events_dump(); }
 +	return wl_w11_events() || wl_w11_guard();
 +}
 +
