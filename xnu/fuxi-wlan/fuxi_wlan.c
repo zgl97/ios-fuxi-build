@@ -5673,8 +5673,11 @@ wl18_ce_ring(void)
 	printf("FUXI WLAN: W18 ring page pa %#llx iova %#llx bytes %#llx\n",
 	    ring.pa, ring.iova, (uint64_t)ring.size);
 
+	/* The base register pair is address-low then address-high, and the high word
+	 * also carries the ring length in HAL_CE_SRC_RING_BASE_MSB_RING_SIZE (16 bits),
+	 * so the length sits above the address bits. */
 	want[0] = (uint32_t)ring.pa;
-	want[1] = (uint32_t)((ring.pa >> 32) & 0xfu);
+	want[1] = ((uint32_t)(ring.pa >> 32) << 16) | (uint32_t)(128u * 8u);
 	want[2] = 0u;
 	want[3] = 0u;
 	for (unsigned i = 0; i < 4; i++) {
