@@ -276,3 +276,22 @@ the MHI channel did carry 33 transfer events while every DP/CE ring index stayed
 at zero, so the traffic observed so far is not ring traffic. Programming a CE
 ring cannot produce those events either, which makes the CE lane a dead end for
 HTC on this platform and points the next question at what those 33 events carry.
+## What the transfer events carry: `fuxiwlance=12`
+
+r787 first showed the pointers were not in the context allocation; r788 searches
+every DMA allocation and resolves them:
+
+```text
+W18 ev 64 payload a06a3000 00000000 0000002c 00020200 a06a5000 00000000
+W18 ev 66 payload a06a5000 00000000 00000228 00020200 a06a7000 00000000
+W18 ev 65 payload a0721000 00000000 00002000 00020200 a0721000 00000000
+```
+
+Each element is a four-field descriptor, not the message itself: a buffer IOVA,
+a zero word, a length that matches the event's byte count (`0x2c`, `0x228`,
+`0x2000`), a flag word `0x00020200`, and a second IOVA that looks like the next
+element's buffer. The channel-21 elements all carry `0x2000`, the full IPCR
+buffer size, and their two IOVAs are equal.
+
+So the message body sits one indirection further out, behind the first word, and
+that is where the next read has to go.
