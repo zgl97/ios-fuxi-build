@@ -785,6 +785,8 @@ static unsigned wl18_blk;
  * register with a recognisable value, reads it back, and restores the original.
  * The size field stays zero, so the ring has no length and nothing is fetched. */
 static unsigned wl18_wr;
+/* fuxiwlance=9 programs a real CE0 source ring from a wired page and frees it. */
+static unsigned wl18_ring;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
  * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1183,7 +1185,7 @@ wl_probe_configure(void)
 		variant = 0;
 		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 		if (ce) {
-			if (variant < 0 || variant > 8) { wl_variant_invalid = true; }
+			if (variant < 0 || variant > 9) { wl_variant_invalid = true; }
 			else {
 				wl18_ce = variant ? 1u : 0u;
 				wl18_dump = variant == 2;
@@ -1192,8 +1194,9 @@ wl_probe_configure(void)
 				wl18_win = variant == 6;
 				wl18_blk = variant == 7;
 				wl18_wr = variant == 8;
+				wl18_ring = variant == 9;
 			}
-			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write) valid %u\n",
+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring) valid %u\n",
 			    variant, !wl_variant_invalid);
 		}
 	}
@@ -5642,6 +5645,67 @@ wl18_ce_window(void)
 	return 0;
 }
 
+/* fuxiwlance=9 programs a real source ring on CE0 from a wired page: the page
+ * address goes into BASE_LSB, its high bits into BASE_MSB, and host pointers
+ * are cleared. Everything is read back, then the originals are restored and the
+ * page freed. The size field in BASE_MSB stays zero, so the ring has no length,
+ * nothing is fetched, and no doorbell is rung. */
+static int
+wl18_ce_ring(void)
+{
+	static const uint32_t regs[4] = { 0x0u, 0x4u, 0xcu, 0x10u };
+	uint32_t original[4], want[4], readback = 0;
+	struct wl_dma ring = { 0 };
+	unsigned programmed = 0, restored = 0, faults = fw_faults;
+
+	for (unsigned i = 0; i < 4; i++) {
+		if (wl_soc_read(WL18_CE_WCSS_SRC + regs[i], &original[i])) {
+			printf("FUXI WLAN: W18 ring read +%#06x failed faults %u\n", regs[i],
+			    fw_faults - faults);
+			return 1;
+		}
+	}
+	if (wl_dma_alloc(&ring, 128 * 8)) {
+		printf("FUXI WLAN: W18 ring allocation failed faults %u\n", fw_faults - faults);
+		return 1;
+	}
+	bzero((void *)ring.va, ring.size);
+	printf("FUXI WLAN: W18 ring page pa %#llx iova %#llx bytes %#llx\n",
+	    ring.pa, ring.iova, (uint64_t)ring.size);
+
+	want[0] = (uint32_t)ring.pa;
+	want[1] = (uint32_t)((ring.pa >> 32) & 0xfu);
+	want[2] = 0u;
+	want[3] = 0u;
+	for (unsigned i = 0; i < 4; i++) {
+		(void)wl_soc_write(WL18_CE_WCSS_SRC + regs[i], want[i], false);
+	}
+	for (unsigned i = 0; i < 4; i++) {
+		if (wl_soc_read(WL18_CE_WCSS_SRC + regs[i], &readback) || readback != want[i]) {
+			printf("FUXI WLAN: W18 ring +%#06x %#x -> %#x mismatched\n", regs[i],
+			    want[i], readback);
+			continue;
+		}
+		programmed++;
+	}
+	printf("FUXI WLAN: W18 ring programmed %u of 4\n", programmed);
+
+	for (unsigned i = 0; i < 4; i++) {
+		(void)wl_soc_write(WL18_CE_WCSS_SRC + regs[i], original[i], false);
+	}
+	for (unsigned i = 0; i < 4; i++) {
+		if (wl_soc_read(WL18_CE_WCSS_SRC + regs[i], &readback) || readback != original[i]) {
+			printf("FUXI WLAN: W18 ring restore +%#06x left %#x\n", regs[i], readback);
+			continue;
+		}
+		restored++;
+	}
+	wl_dma_free(&ring);
+	printf("FUXI WLAN: W18 ring base %#x programmed %u restored %u faults %u\n",
+	    WL18_CE_WCSS_SRC, programmed, restored, fw_faults - faults);
+	return programmed == 4 && restored == 4 ? 0 : 1;
+}
+
 /* First controlled CE write: poke CE0's source ring base pointer with a
  * recognisable value, read it back, and put the original back. The ring size in
  * BASE_MSB is never touched, so the ring keeps size zero and the hardware has
@@ -5771,7 +5835,7 @@ wl_w15_run(void)
 	/* The stop is now a knob: survey answers where CE lives before any ring is
 	 * programmed, so the next change writes registers it has actually named. */
 	if (wl18_ce) {
-		int error = wl18_wr ? wl18_ce_write() : wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
+		int error = wl18_ring ? wl18_ce_ring() : wl18_wr ? wl18_ce_write() : wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
 		    (wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey()));
 		if (error) { return 1; }
 	}
