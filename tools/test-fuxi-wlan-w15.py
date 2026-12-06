@@ -277,6 +277,15 @@ int main(void) {
     assert(strstr(logbuf,"W18 ce 0 +0x0400"));
     assert(strstr(logbuf,"W18 win base 0x1b80000 window 0x37"));
     check_no_ce();contain();
+    /* fuxiwlance=7 walks CE0's whole source and destination block and reports
+     * only lines with an implemented register, so the ring programming has a
+     * measured map instead of a guessed one. */
+    ce_arg=7;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"W18 CE/HTC continue 7"));
+    assert(strstr(logbuf,"W18 blk S +000000"));
+    assert(strstr(logbuf,"W18 blk base 0x1b80000"));
+    check_no_ce();contain();
     ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
      * Failed M3 or ath11k 0x21 alone must never reach WLAN_INI. */

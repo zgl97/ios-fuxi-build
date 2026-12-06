@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6668 @@
+@@ -0,0 +1,6718 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -810,6 +810,9 @@
 + * 0x01b80000 + ce*0x2000 in WCSS space (umac_ce0_src_reg_base), which BAR0
 + * exposes 0x80000-based behind a 512 KiB window selected by 0x310c. */
 +static unsigned wl18_win;
++/* fuxiwlance=7 walks the whole CE0 source and destination block so the ring
++ * programming knows which offsets are implemented. */
++static unsigned wl18_blk;
 +static unsigned wl_rails_variant;
 +/* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
 + * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1208,15 +1211,16 @@
 +		variant = 0;
 +		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 +		if (ce) {
-+			if (variant < 0 || variant > 6) { wl_variant_invalid = true; }
++			if (variant < 0 || variant > 7) { wl_variant_invalid = true; }
 +			else {
 +				wl18_ce = variant ? 1u : 0u;
 +				wl18_dump = variant == 2;
 +				wl18_map = variant == 3;
 +				wl18_ptr = variant == 5;
 +				wl18_win = variant == 6;
++				wl18_blk = variant == 7;
 +			}
-+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window) valid %u\n",
++			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block) valid %u\n",
 +			    variant, !wl_variant_invalid);
 +		}
 +	}
@@ -5519,6 +5523,10 @@
 +static const uint32_t wl18_ce_row[WL18_CE_ROWS] = {
 +	0x0000u, 0x0040u, 0x0400u, 0x1000u, 0x1058u, 0x1400u
 +};
++/* A dead window read returns this pattern, so a block walk can report exactly
++ * which 32-bit offsets are implemented instead of guessing. */
++#define WL18_DEAD 0xdeadc0deu
++#define WL18_BLOCK_LINES 64u
 +
 +/* Whole-page classification: sixteen words per page, live if any of them is
 + * neither zero nor all-ones. A page whose base word reads zero but whose body
@@ -5661,6 +5669,48 @@
 +	return 0;
 +}
 +
++/* Full CE0 source and destination block walk: every 0x40 of the two 4 KiB
++ * blocks, printing only lines that hold at least one implemented register. This
++ * is the map the ring programming has to be written against. */
++static int
++wl18_ce_block(void)
++{
++	unsigned lines = 0, dead = 0, faults = fw_faults;
++
++	/* The source block is walked whole; the destination block only down to its
++	 * status base, because the simulator caps the number of recorded accesses. */
++	for (unsigned blk = 0; blk < 2; blk++) {
++		unsigned rows = blk ? 8u : WL18_BLOCK_LINES;
++		for (unsigned row = 0; row < rows; row++) {
++			uint32_t word[16];
++			unsigned off = blk * WL18_CE_BLOCK + row * 0x40u;
++			unsigned live = 0;
++			bool bad = false;
++
++			for (unsigned i = 0; i < 16; i++) {
++				if (wl_soc_read(WL18_CE_WCSS_SRC + off + 4u * i, &word[i])) {
++					bad = true;
++					break;
++				}
++				if (word[i] != WL18_DEAD) { live++; }
++			}
++			if (bad) { continue; }
++			if (!live) { dead++; continue; }
++			lines++;
++			printf("FUXI WLAN: W18 blk %c +%#06x %08x %08x %08x %08x %08x %08x %08x %08x\n",
++			    blk ? 'D' : 'S', off & (WL18_CE_BLOCK - 1u),
++			    word[0], word[1], word[2], word[3], word[4], word[5], word[6], word[7]);
++			printf("FUXI WLAN: W18 blk %c +%#06x %08x %08x %08x %08x %08x %08x %08x %08x\n",
++			    blk ? 'D' : 'S', (off & (WL18_CE_BLOCK - 1u)) + 0x20u,
++			    word[8], word[9], word[10], word[11], word[12], word[13], word[14],
++			    word[15]);
++		}
++	}
++	printf("FUXI WLAN: W18 blk base %#x lines %u dead %u faults %u\n",
++	    WL18_CE_WCSS_SRC, lines, dead, fw_faults - faults);
++	return 0;
++}
++
 +/* Firmware-start QMI only: no CE allocation, register programming, HTC or WMI.
 + * Adapted from Linux ath12k qmi.c (BSD-3-Clause-Clear), v6.12,
 + * ath12k_qmi_firmware_start: INI -> CFG -> MODE, one reply at a time. */
@@ -5715,7 +5765,7 @@
 +	/* The stop is now a knob: survey answers where CE lives before any ring is
 +	 * programmed, so the next change writes registers it has actually named. */
 +	if (wl18_ce) {
-+		int error = wl18_win ? wl18_ce_window() :
++		int error = wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
 +		    (wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey()));
 +		if (error) { return 1; }
 +	}
