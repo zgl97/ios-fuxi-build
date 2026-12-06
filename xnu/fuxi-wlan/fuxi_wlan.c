@@ -5762,6 +5762,8 @@ wl18_htc_connect(void)
 	req[1] = WL18_HTC_FLAG_NO_CREDIT;
 	printf("FUXI WLAN: W18 htc connect svc %#x words %#x %#x\n",
 	    WL18_HTC_SVC_CTRL, req[0], req[1]);
+	uint64_t rp_before = wl_channel(20)->rp;
+
 	if (wl_ipcr_send((const uint8_t *)req, sizeof(req))) { return 1; }
 	printf("FUXI WLAN: W18 htc connect sent on ch 20\n");
 
@@ -5784,6 +5786,12 @@ wl18_htc_connect(void)
 			return 0;
 		}
 	}
+	/* A silent firmware is two different failures: if its read pointer moved
+	 * it took the TRE and answered nothing (protocol), if it did not the
+	 * doorbell never reached it (transport). Print which one this is. */
+	printf("FUXI WLAN: W18 htc rp %#llx -> %#llx wp %#llx took %u\n",
+	    rp_before, wl_channel(20)->rp, wl_channel(20)->wp,
+	    rp_before != wl_channel(20)->rp);
 	printf("FUXI WLAN: W18 htc connect no response\n");
 	return 0;
 }
