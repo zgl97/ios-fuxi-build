@@ -126,3 +126,19 @@ on `wl_prd()` and the shared `fw_faults` counter, and `m6.py` gained the
   `tools/refresh-fuxi-wlan-patch.py`.
 - `tools/test-fuxi-wlan-{w15,m6,m6o}.py`: coverage and slice-local
   `fw_safe_rd32`.
+
+## Removing the base-word blind spot: `fuxiwlance=3`
+
+The survey calls a page live when its *first* word is non-blank, so a page whose
+base word is zero but whose body is alive stays invisible, and the r775 groups
+already hint at bodies that differ while their base words agree. `fuxiwlance=3`
+classifies every page over its whole first 0x40 bytes and prints one line per
+live page:
+
+```text
+FUXI WLAN: W18 map +<offset> <w0> <w1> ... <w15>
+FUXI WLAN: W18 map pages 512 live <L> blank <B> more <L-printed> faults <F>
+```
+
+Up to 128 pages are printed, the rest counted in `more`. Still read-only: no
+write, no allocation, no ring, and every read stays fault contained.

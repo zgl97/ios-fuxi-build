@@ -250,6 +250,14 @@ int main(void) {
     boot15(0,true);assert(!finish_step() && wl_w11_ok);
     assert(!strstr(logbuf,"W18 dump"));
     check_no_ce();contain();
+    /* fuxiwlance=3 classifies every page over its whole first 0x40 bytes, so a
+     * page whose first word is zero but whose body is not stops hiding. */
+    ce_arg=3;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"continue into CE/HTC"));
+    assert(strstr(logbuf,"W18 map +000000"));
+    assert(strstr(logbuf,"W18 map pages"));
+    check_no_ce();contain();
     ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
      * Failed M3 or ath11k 0x21 alone must never reach WLAN_INI. */

@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6521 @@
+@@ -0,0 +1,6561 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -796,6 +796,11 @@
 + * survey classified live. It is the same read-only walk with a wider lens: no
 + * ring, no write, no allocation. */
 +static unsigned wl18_dump;
++/* fuxiwlance=3 drops the page-base heuristic: it reads the whole first 0x40
++ * bytes of every page and calls it live if any of those words is neither blank
++ * nor all-ones. Still read-only; the point is to stop a page from hiding behind
++ * a zero first word. */
++static unsigned wl18_map;
 +static unsigned wl_rails_variant;
 +/* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
 + * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1194,12 +1199,13 @@
 +		variant = 0;
 +		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 +		if (ce) {
-+			if (variant < 0 || variant > 2) { wl_variant_invalid = true; }
++			if (variant < 0 || variant > 3) { wl_variant_invalid = true; }
 +			else {
 +				wl18_ce = variant ? 1u : 0u;
 +				wl18_dump = variant == 2;
++				wl18_map = variant == 3;
 +			}
-+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump) valid %u\n",
++			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map) valid %u\n",
 +			    variant, !wl_variant_invalid);
 +		}
 +	}
@@ -5473,6 +5479,40 @@
 +#define WL18_CE_STRIDE 0x1000u
 +#define WL18_CE_PAGES  ((WL_BAR0_END - WL_BAR0 + 1) / WL18_CE_STRIDE)
 +#define WL18_CE_PRINT  32u
++#define WL18_MAP_PRINT 128u
++
++/* Whole-page classification: sixteen words per page, live if any of them is
++ * neither zero nor all-ones. A page whose base word reads zero but whose body
++ * is alive is exactly what the single-word survey could not see. */
++static int
++wl18_ce_map(void)
++{
++	unsigned live = 0, blank = 0, printed = 0;
++	unsigned faults = fw_faults;
++
++	for (unsigned i = 0; i < WL18_CE_PAGES; i++) {
++		uint32_t words[16];
++		bool any = false;
++
++		for (unsigned w = 0; w < 16; w++) {
++			uint32_t faulted = 0;
++			words[w] = fw_safe_rd32((uint64_t)WL_BAR0 +
++			    (uint64_t)i * WL18_CE_STRIDE + w * 4u, &faulted);
++			if (words[w] != 0 && words[w] != ~0u) { any = true; }
++		}
++		if (!any) { blank++; continue; }
++		live++;
++		if (printed++ < WL18_MAP_PRINT) {
++			printf("FUXI WLAN: W18 map +%#06x", i * WL18_CE_STRIDE);
++			for (unsigned w = 0; w < 16; w++) { printf(" %08x", words[w]); }
++			printf("\n");
++		}
++	}
++	printf("FUXI WLAN: W18 map pages %u live %u blank %u more %u faults %u\n",
++	    (unsigned)WL18_CE_PAGES, live, blank,
++	    live > printed ? live - printed : 0u, fw_faults - faults);
++	return 0;
++}
 +
 +static int
 +wl18_ce_survey(void)
@@ -5571,7 +5611,7 @@
 +	wl16_snapshot("MODE reply");
 +	/* The stop is now a knob: survey answers where CE lives before any ring is
 +	 * programmed, so the next change writes registers it has actually named. */
-+	if (wl18_ce && wl18_ce_survey()) { return 1; }
++	if (wl18_ce && (wl18_map ? wl18_ce_map() : wl18_ce_survey())) { return 1; }
 +	wl12_stage = WL15_OBSERVE;
 +	printf("FUXI WLAN: W15 observing indications 2000 ms (reported only)\n");
 +	/* Transport consumes/reposts IPCR RX buffers as usual, but indication
