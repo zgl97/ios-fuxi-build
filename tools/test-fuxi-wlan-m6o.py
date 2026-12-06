@@ -542,7 +542,6 @@ def main():
 #define WL_ATU1 0x60001200ull
 #define WL_MEM_LO 0x60300000u
 #define WL_MEM_HI 0x63ffffffu
-#define WL_BAR0_END 0x605fffffu
 static bool wl_m6o_parf(void);
 static int wl_m6o_host(unsigned);
 static void delay(unsigned us) { fw_delay(us); }

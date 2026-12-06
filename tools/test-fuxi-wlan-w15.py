@@ -238,6 +238,19 @@ int main(void) {
         check_no_ce();contain();
     }
     ce_present=false;ce_arg=0;
+    /* fuxiwlance=2 is the survey plus a sixteen-word dump of the MHI page and
+     * every live page; =1 stays summary-only. Reads only, no allocation. */
+    ce_present=true;ce_arg=2;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"continue into CE/HTC"));
+    assert(strstr(logbuf,"W18 dump +000000"));
+    assert(strstr(logbuf,"W18 dump pages"));
+    check_no_ce();contain();
+    ce_arg=1;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(!strstr(logbuf,"W18 dump"));
+    check_no_ce();contain();
+    ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
      * Failed M3 or ath11k 0x21 alone must never reach WLAN_INI. */
     const unsigned inherited[]={9,10,11,12,21};

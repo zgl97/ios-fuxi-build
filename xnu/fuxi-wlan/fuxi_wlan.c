@@ -760,6 +760,10 @@ static unsigned wl15_variant, wl16_variant, wl12_mlo_variant;
  * allocated and no DMA is armed; the survey only names where CE lives so the
  * next change can program registers that have actually been observed. */
 static unsigned wl18_ce;
+/* fuxiwlance=2 prints the sixteen words behind the MHI page and every page the
+ * survey classified live. It is the same read-only walk with a wider lens: no
+ * ring, no write, no allocation. */
+static unsigned wl18_dump;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
  * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1158,9 +1162,12 @@ wl_probe_configure(void)
 		variant = 0;
 		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 		if (ce) {
-			if (variant < 0 || variant > 1) { wl_variant_invalid = true; }
-			else { wl18_ce = (unsigned)variant; }
-			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only CE survey) valid %u\n",
+			if (variant < 0 || variant > 2) { wl_variant_invalid = true; }
+			else {
+				wl18_ce = variant ? 1u : 0u;
+				wl18_dump = variant == 2;
+			}
+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump) valid %u\n",
 			    variant, !wl_variant_invalid);
 		}
 	}
@@ -5438,19 +5445,40 @@ wl14_download(const char *name, struct wl_dma *d, unsigned stage)
 static int
 wl18_ce_survey(void)
 {
-	unsigned live = 0, blank = 0, printed = 0;
+	unsigned live = 0, blank = 0, printed = 0, dumped = 0;
 	unsigned faults = fw_faults;
 
 	for (unsigned i = 0; i < WL18_CE_PAGES; i++) {
 		uint32_t faulted = 0;
 		uint32_t word = fw_safe_rd32((uint64_t)WL_BAR0 + (uint64_t)i * WL18_CE_STRIDE, &faulted);
+		bool live_page = false;
 
 		if (faulted) { continue; }
-		if (word == 0 || word == ~0u) { blank++; continue; }
-		live++;
-		if (printed++ < WL18_CE_PRINT) {
-			printf("FUXI WLAN: W18 CE page +%#06x word %#x\n", i * WL18_CE_STRIDE, word);
+		if (word == 0 || word == ~0u) { blank++; }
+		else {
+			live_page = true;
+			live++;
+			if (printed++ < WL18_CE_PRINT) {
+				printf("FUXI WLAN: W18 CE page +%#06x word %#x\n", i * WL18_CE_STRIDE, word);
+			}
 		}
+		/* The dump widens the lens on the pages that matter without changing the
+		 * classification above, so the r774 survey stays comparable. */
+		if (wl18_dump && (i == 0 || live_page)) {
+			for (unsigned w = 0; w < 16; w++) {
+				uint32_t wfault = 0;
+				uint32_t wv = fw_safe_rd32((uint64_t)WL_BAR0 +
+				    (uint64_t)i * WL18_CE_STRIDE + w * 4u, &wfault);
+				printf("FUXI WLAN: W18 dump +%#06x [%2u] %#x%s\n",
+				    i * WL18_CE_STRIDE + w * 4u, w, wfault ? 0u : wv,
+				    wfault ? " faulted" : "");
+			}
+			dumped++;
+		}
+	}
+	if (wl18_dump) {
+		printf("FUXI WLAN: W18 dump pages %u words 16 faults %u\n",
+		    dumped, fw_faults - faults);
 	}
 	printf("FUXI WLAN: W18 CE survey pages %u live %u blank %u more %u faults %u\n",
 	    (unsigned)WL18_CE_PAGES, live, blank, live > printed ? live - printed : 0u,

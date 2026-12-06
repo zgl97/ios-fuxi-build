@@ -64,6 +64,26 @@ look like per-window counters or pointers. This is a hypothesis from one
 sample; it does not yet name a ring base, host index or tail pointer, and no
 write has been attempted.
 
+## Widening the lens: `fuxiwlance=2`
+
+The single-word-per-page survey cannot tell which word inside a live page is a
+ring base. `fuxiwlance=2` runs the same survey and then prints the first sixteen
+words (0x40 bytes) of the MHI page and of every page classified live:
+
+```text
+FUXI WLAN: W18 CE/HTC continue 2 (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump) valid 1
+FUXI WLAN: W18 dump +000000 [ 0] <word>
+...
+FUXI WLAN: W18 dump pages <P> words 16 faults <F>
+```
+
+`fuxiwlance=1` stays summary-only, `0` stays the historical stop. The
+classification is untouched, so the r774 numbers stay comparable; only the
+print widens. Reads still go through `fw_safe_rd32()`, a faulted word prints as
+`0 faulted`, and the dump never writes, allocates or arms anything. The knob is a
+value on the existing argument rather than a second boot-arg because the cmdline
+is capped at 607 bytes and r774 already uses 606.
+
 Output semantics:
 
 - `live` counts pages whose first word is neither `0` nor `~0`. The first word
