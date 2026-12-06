@@ -5679,7 +5679,8 @@ wl18_events_dump(void)
 		    i, ch, type, cc, bytes, ev.ptr, ev.d1);
 		if (bytes) {
 			struct wl_dma *const dmas[] = { &wl_contexts, &wl_tables, &wl_vectors,
-			    &wl_rxvectors, &wl_rddm };
+			    &wl_rxvectors, &wl_rddm, &wl_ipcr, &wl_amss, &wl_image,
+			    &wl_msi_sink };
 			struct wl_dma *owner = NULL;
 
 			for (unsigned d = 0; d < sizeof(dmas) / sizeof(dmas[0]); d++) {
@@ -5687,6 +5688,12 @@ wl18_events_dump(void)
 				    ev.ptr + bytes <= dmas[d]->iova + dmas[d]->size) {
 					owner = dmas[d];
 					break;
+				}
+			}
+			for (unsigned d = 0; !owner && d < WL_TARGET_MAX; d++) {
+				if (wl_target[d].va && ev.ptr >= wl_target[d].iova &&
+				    ev.ptr + bytes <= wl_target[d].iova + wl_target[d].size) {
+					owner = &wl_target[d];
 				}
 			}
 			if (!owner) {
