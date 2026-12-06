@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6973 @@
+@@ -0,0 +1,6989 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -5742,12 +5742,28 @@
 +			}
 +			printf("FUXI WLAN: W18 ev %u element %08x %08x %08x %08x %08x %08x\n",
 +			    i, pay[0], pay[1], pay[2], pay[3], pay[4], pay[5]);
-+			uint64_t msg = pay[0], mlen = pay[2] & 0xffffu;
-+			uint32_t *body = mlen ? wl18_iova_va(msg, mlen < 32 ? mlen : 32) : NULL;
-+			if (body) {
-+				printf("FUXI WLAN: W18 ev %u message len %llu head %08x %08x %08x %08x %08x %08x %08x %08x\n",
-+				    i, mlen, body[0], body[1], body[2], body[3], body[4],
-+				    body[5], body[6], body[7]);
++			/* pay[0] is the data buffer and pay[2]'s low half its length; the
++			 * TRE itself is only a pointer pair, so the payload is that buffer. */
++			uint64_t buf = pay[0], blen = pay[2] & 0xffffu;
++			uint8_t *data = blen ? wl18_iova_va(buf, blen < 64 ? blen : 64) : NULL;
++
++			if (!data) { continue; }
++			for (unsigned line = 0; line < 4; line++) {
++				if (line * 16u >= blen) { break; }
++				unsigned base = line * 16u;
++				unsigned span = blen - base < 16 ? (unsigned)(blen - base) : 16u;
++				char text[17];
++
++				for (unsigned k = 0; k < 16; k++) {
++					unsigned c = k < span ? data[base + k] : ' ';
++					text[k] = (c >= 0x20 && c < 0x7f) ? (char)c : '.';
++				}
++				text[16] = 0;
++				printf("FUXI WLAN: W18 data ev %u +%#04x %08x %08x %08x %08x %s\n",
++				    i, base, data ? *(uint32_t *)(data + base) : 0u,
++				    span > 4 ? *(uint32_t *)(data + base + 4) : 0u,
++				    span > 8 ? *(uint32_t *)(data + base + 8) : 0u,
++				    span > 12 ? *(uint32_t *)(data + base + 12) : 0u, text);
 +			}
 +		}
 +	}
