@@ -258,3 +258,21 @@ the block either. Combined with r783 (`+0xc` and `+0x10` keep values the host
 cannot change), the CE0 register file has no writable host-pointer register that
 this measurement can find, which makes a "program the ring, ring the doorbell"
 step unattemptable on evidence rather than merely risky.
+## Every WCSS ring is still at zero: `fuxiwlance=11`
+
+r785 read all 36 shadow addresses the CONFIG message publishes. Every one reads
+zero, and none reads `deadc0de`, so those indices are implemented registers that
+the firmware has registered but never advanced:
+
+```text
+W18 sh +0x0a3b04c 0          (REO_DST 0 TP)
+...  31 more zeros ...
+W18 sh +0x1b80400 0          (CE0 SRC HP)
+W18 sh probe 36 written 0 dead 0 faults 0
+```
+
+Together with `W17 ch 21 ... xfers 33` this separates the two possible worlds:
+the MHI channel did carry 33 transfer events while every DP/CE ring index stayed
+at zero, so the traffic observed so far is not ring traffic. Programming a CE
+ring cannot produce those events either, which makes the CE lane a dead end for
+HTC on this platform and points the next question at what those 33 events carry.
