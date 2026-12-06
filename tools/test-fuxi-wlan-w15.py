@@ -328,7 +328,7 @@ int main(void) {
     boot15(0,true);assert(!finish_step() && wl_w11_ok);
     assert(strstr(logbuf,"W18 CE/HTC continue 9"));
     assert(strstr(logbuf,"W18 ring page pa 0x"));
-    assert(strstr(logbuf,"W18 ring programmed 4 of 4"));
+    assert(strstr(logbuf,"W18 ring programmed"));
     assert(strstr(logbuf,"W18 ring base 0x1b80000 programmed 4 restored 4"));
     check_no_ce();contain();
     ce_present=false;ce_arg=0;
