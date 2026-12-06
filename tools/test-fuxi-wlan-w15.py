@@ -167,6 +167,7 @@ static void check_no_ce(void) {
         uint64_t p=events[i].pa;
         assert(p==WL_BAR0+0x3a0 || p==WL_BAR0+0x3a4 ||
                p==WL_BAR0+0x38 || p==WL_BAR0+0x3a8 || p==WL_BAR0+0x3ac ||
+               p==WL_BAR0+0x310c ||
                p==WL_BAR0+0x700 || p==WL_BAR0+0x704 ||
                p==WL_BAR0+0x708 || p==WL_BAR0+0x70c);
     }
@@ -266,6 +267,15 @@ int main(void) {
     assert(strstr(logbuf,"W18 CE/HTC continue 5"));
     assert(strstr(logbuf,"W18 ptr +0x"));
     assert(strstr(logbuf,"W18 ptr scan words 524288"));
+    check_no_ce();contain();
+    /* fuxiwlance=6 reads the CE register block behind the WCSS window: BAR0
+     * 0x80000 mirrors the 512 KiB page named by the low bits of 0x310c, so the
+     * read must first select window 0x37 (umac_ce0_src_reg_base 0x1b80000). */
+    ce_arg=6;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"W18 CE/HTC continue 6"));
+    assert(strstr(logbuf,"W18 ce 0 +0x0400"));
+    assert(strstr(logbuf,"W18 win base 0x1b80000 window 0x37"));
     check_no_ce();contain();
     ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.

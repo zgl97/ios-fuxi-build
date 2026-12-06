@@ -773,6 +773,11 @@ static unsigned wl18_map;
  * aligned and inside the DRAM window. A ring base register is one of those by
  * construction, so this names candidates without a vendor register map. */
 static unsigned wl18_ptr;
+/* fuxiwlance=6 reads the CE register block through the WCSS window. The CE
+ * registers are not in the static part of BAR0 at all: they live at
+ * 0x01b80000 + ce*0x2000 in WCSS space (umac_ce0_src_reg_base), which BAR0
+ * exposes 0x80000-based behind a 512 KiB window selected by 0x310c. */
+static unsigned wl18_win;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
  * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1171,14 +1176,15 @@ wl_probe_configure(void)
 		variant = 0;
 		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 		if (ce) {
-			if (variant < 0 || variant > 5) { wl_variant_invalid = true; }
+			if (variant < 0 || variant > 6) { wl_variant_invalid = true; }
 			else {
 				wl18_ce = variant ? 1u : 0u;
 				wl18_dump = variant == 2;
 				wl18_map = variant == 3;
 				wl18_ptr = variant == 5;
+				wl18_win = variant == 6;
 			}
-			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt) valid %u\n",
+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window) valid %u\n",
 			    variant, !wl_variant_invalid);
 		}
 	}
@@ -5457,6 +5463,30 @@ wl14_download(const char *name, struct wl_dma *d, unsigned stage)
 /* DRAM window on this SoC: the ring bases the driver allocates land here. */
 #define WL18_DRAM_LO 0x40000000u
 #define WL18_DRAM_HI 0xc0000000u
+/* Register window: BAR0 0x80000..0xfffff mirrors the 512 KiB WCSS page named by
+ * the low six bits of 0x310c, with bit 30 enabling the window. */
+#define WL18_WINDOW_SELECT 0x0003100cu
+#define WL18_WINDOW_ENABLE 0x40000000u
+#define WL18_WINDOW_START 0x00080000u
+#define WL18_WINDOW_SIZE 0x00080000u
+#define WL18_WINDOW_INDEX ((WL18_CE_WCSS_SRC >> 19) & 0x3fu)
+/* umac_ce0_src_reg_base for WCN7850; CE n src sits at +0x2000n, dst at
+ * +0x2000n + 0x1000. Ring R0 (base) is at 0x0 and R2 (host pointers, HP/TP)
+ * at 0x400 inside each block, so CE0 src host pointer is 0x01b80400. */
+#define WL18_CE_WCSS_SRC 0x01b80000u
+#define WL18_CE_BLOCK 0x00001000u
+#define WL18_CE_PAIR 0x00002000u
+#define WL18_CE_HP 0x00000400u
+#define WL18_CE_STATUS_BASE 0x00000058u
+#define WL18_CE_STATUS_HP 0x00000408u
+#define WL18_WIN_PRINT 128u
+/* Rows worth reading inside one CE block: source R0 head, source R2 host
+ * pointers, destination R0 head, destination status base, destination R2. */
+#define WL18_CE_COUNT 5u
+#define WL18_CE_ROWS 6u
+static const uint32_t wl18_ce_row[WL18_CE_ROWS] = {
+	0x0000u, 0x0040u, 0x0400u, 0x1000u, 0x1058u, 0x1400u
+};
 
 /* Whole-page classification: sixteen words per page, live if any of them is
  * neither zero nor all-ones. A page whose base word reads zero but whose body
@@ -5562,6 +5592,43 @@ wl18_ce_ptr(void)
 	return 0;
 }
 
+/* CE register block through the WCSS window: select the 512 KiB page that holds
+ * umac_ce0_src_reg_base, then keep every non-zero thirty-two-byte line of it.
+ * This is the read that r777 could not reach, because the static part of BAR0
+ * carries no CE registers at all. Write is the window selector only. */
+static int
+wl18_ce_window(void)
+{
+	unsigned lines = 0, faults = fw_faults;
+
+	for (unsigned ce = 0; ce < WL18_CE_COUNT; ce++) {
+		for (unsigned row = 0; row < WL18_CE_ROWS; row++) {
+			uint32_t word[16];
+			unsigned off = ce * WL18_CE_PAIR + wl18_ce_row[row];
+			bool bad = false;
+
+			for (unsigned i = 0; i < 16; i++) {
+				if (wl_soc_read(WL18_CE_WCSS_SRC + off + 4u * i, &word[i])) {
+					bad = true;
+					break;
+				}
+			}
+			if (bad) { continue; }
+			lines++;
+			printf("FUXI WLAN: W18 ce %u +%#06x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+			    ce, wl18_ce_row[row], word[0], word[1], word[2], word[3], word[4],
+			    word[5], word[6], word[7]);
+			printf("FUXI WLAN: W18 ce %u +%#06x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+			    ce, wl18_ce_row[row] + 0x20u, word[8], word[9], word[10], word[11],
+			    word[12], word[13], word[14], word[15]);
+		}
+	}
+	printf("FUXI WLAN: W18 win base %#x window %#x lines %u more %u faults %u\n",
+	    WL18_CE_WCSS_SRC, WL18_WINDOW_INDEX, lines,
+	    lines > WL18_WIN_PRINT ? lines - WL18_WIN_PRINT : 0u, fw_faults - faults);
+	return 0;
+}
+
 /* Firmware-start QMI only: no CE allocation, register programming, HTC or WMI.
  * Adapted from Linux ath12k qmi.c (BSD-3-Clause-Clear), v6.12,
  * ath12k_qmi_firmware_start: INI -> CFG -> MODE, one reply at a time. */
@@ -5616,7 +5683,8 @@ wl_w15_run(void)
 	/* The stop is now a knob: survey answers where CE lives before any ring is
 	 * programmed, so the next change writes registers it has actually named. */
 	if (wl18_ce) {
-		int error = wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey());
+		int error = wl18_win ? wl18_ce_window() :
+		    (wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey()));
 		if (error) { return 1; }
 	}
 	wl12_stage = WL15_OBSERVE;
