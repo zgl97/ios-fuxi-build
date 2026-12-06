@@ -258,6 +258,15 @@ int main(void) {
     assert(strstr(logbuf,"W18 map +000000"));
     assert(strstr(logbuf,"W18 map pages"));
     check_no_ce();contain();
+    /* fuxiwlance=5 hunts the whole BAR0 for pointer-shaped words (8-byte
+     * aligned, inside the DRAM window). That is how a ring base register gets
+     * named without a vendor register map: it has to hold such a pointer. */
+    ce_arg=5;
+    boot15(0,true);assert(!finish_step() && wl_w11_ok);
+    assert(strstr(logbuf,"W18 CE/HTC continue 5"));
+    assert(strstr(logbuf,"W18 ptr +0x"));
+    assert(strstr(logbuf,"W18 ptr scan words 524288"));
+    check_no_ce();contain();
     ce_present=false;ce_arg=0;
     /* Supplied device shape: only ath12k ready 0x38, and omitted board ID.
      * Failed M3 or ath11k 0x21 alone must never reach WLAN_INI. */

@@ -769,6 +769,10 @@ static unsigned wl18_dump;
  * nor all-ones. Still read-only; the point is to stop a page from hiding behind
  * a zero first word. */
 static unsigned wl18_map;
+/* fuxiwlance=5 looks for pointer-shaped words anywhere in BAR0: eight-byte
+ * aligned and inside the DRAM window. A ring base register is one of those by
+ * construction, so this names candidates without a vendor register map. */
+static unsigned wl18_ptr;
 static unsigned wl_rails_variant;
 /* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
  * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1167,13 +1171,14 @@ wl_probe_configure(void)
 		variant = 0;
 		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 		if (ce) {
-			if (variant < 0 || variant > 3) { wl_variant_invalid = true; }
+			if (variant < 0 || variant > 5) { wl_variant_invalid = true; }
 			else {
 				wl18_ce = variant ? 1u : 0u;
 				wl18_dump = variant == 2;
 				wl18_map = variant == 3;
+				wl18_ptr = variant == 5;
 			}
-			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map) valid %u\n",
+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt) valid %u\n",
 			    variant, !wl_variant_invalid);
 		}
 	}
@@ -5448,6 +5453,10 @@ wl14_download(const char *name, struct wl_dma *d, unsigned stage)
 #define WL18_CE_PAGES  ((WL_BAR0_END - WL_BAR0 + 1) / WL18_CE_STRIDE)
 #define WL18_CE_PRINT  32u
 #define WL18_MAP_PRINT 128u
+#define WL18_PTR_PRINT 96u
+/* DRAM window on this SoC: the ring bases the driver allocates land here. */
+#define WL18_DRAM_LO 0x40000000u
+#define WL18_DRAM_HI 0xc0000000u
 
 /* Whole-page classification: sixteen words per page, live if any of them is
  * neither zero nor all-ones. A page whose base word reads zero but whose body
@@ -5526,6 +5535,33 @@ wl18_ce_survey(void)
 	return 0;
 }
 
+/* Pointer hunt: walk the whole BAR0 four bytes at a time and keep the words that
+ * are eight-byte aligned and inside the DRAM window. A ring base register is a
+ * pointer by construction, so this narrows the map to the candidates that matter
+ * without needing the vendor's register list. Reads only. */
+static int
+wl18_ce_ptr(void)
+{
+	unsigned found = 0, printed = 0;
+	unsigned faults = fw_faults;
+
+	for (unsigned off = 0; off < (WL_BAR0_END - WL_BAR0 + 1u); off += 4) {
+		uint32_t faulted = 0;
+		uint32_t word = fw_safe_rd32((uint64_t)WL_BAR0 + off, &faulted);
+
+		if (faulted || word == 0 || word == ~0u) { continue; }
+		if ((word & 0x7u) != 0 || word < WL18_DRAM_LO || word > WL18_DRAM_HI) { continue; }
+		found++;
+		if (printed++ < WL18_PTR_PRINT) {
+			printf("FUXI WLAN: W18 ptr +%#08x %#x\n", off, word);
+		}
+	}
+	printf("FUXI WLAN: W18 ptr scan words %u found %u more %u faults %u\n",
+	    (unsigned)((WL_BAR0_END - WL_BAR0 + 1u) / 4u), found,
+	    found > printed ? found - printed : 0u, fw_faults - faults);
+	return 0;
+}
+
 /* Firmware-start QMI only: no CE allocation, register programming, HTC or WMI.
  * Adapted from Linux ath12k qmi.c (BSD-3-Clause-Clear), v6.12,
  * ath12k_qmi_firmware_start: INI -> CFG -> MODE, one reply at a time. */
@@ -5579,7 +5615,10 @@ wl_w15_run(void)
 	wl16_snapshot("MODE reply");
 	/* The stop is now a knob: survey answers where CE lives before any ring is
 	 * programmed, so the next change writes registers it has actually named. */
-	if (wl18_ce && (wl18_map ? wl18_ce_map() : wl18_ce_survey())) { return 1; }
+	if (wl18_ce) {
+		int error = wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey());
+		if (error) { return 1; }
+	}
 	wl12_stage = WL15_OBSERVE;
 	printf("FUXI WLAN: W15 observing indications 2000 ms (reported only)\n");
 	/* Transport consumes/reposts IPCR RX buffers as usual, but indication

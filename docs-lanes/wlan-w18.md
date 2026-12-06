@@ -142,3 +142,30 @@ FUXI WLAN: W18 map pages 512 live <L> blank <B> more <L-printed> faults <F>
 
 Up to 128 pages are printed, the rest counted in `more`. Still read-only: no
 write, no allocation, no ring, and every read stays fault contained.
+## Naming the ring registers: `fuxiwlance=5`
+
+`=3` widened the classification but still printed only the first 0x40 bytes of a
+page, so a ring base register sitting deeper in a page stayed invisible. `=5`
+stops guessing where to look: it walks the whole 2 MiB BAR0 four bytes at a time
+and keeps every word that is eight-byte aligned and inside the DRAM window
+`0x40000000..0xc0000000`:
+
+```text
+FUXI WLAN: W18 ptr +<offset> <word>
+FUXI WLAN: W18 ptr scan words 524288 found <N> more <N-printed> faults <F>
+```
+
+A ring base register has to hold such a pointer, so this turns "which offset is
+the ring base" into a short candidate list instead of a search. Only reads.
+
+### r776 measurement (`=3`), the reason `=5` exists
+
+Whole-page classification found 17 live pages instead of 13 — the extra four are
+`+0x3000`, `+0x83000`, `+0x103000`, `+0x183000`. Per 0x80000 window the live
+pages are `+0x3000`, `+0x8000`, `+0x9000`, `+0xb000`, and the four windows are
+near-identical: `+0x3000` pages differ only in three words (`0x2b211aa1` vs
+`0xab211aa1`, `0x00058950` vs `0x00068950`, `0x89152c45` vs `0x98153445`), while
+the `+0x8000/+0x9000/+0xb000` pages are byte-identical across windows once past
+the first window. So the 0x80000 period is real, and none of these words looks
+like a ring base — which is why the next probe hunts pointers instead of reading
+fixed offsets.
