@@ -28,6 +28,42 @@ contained by `fw_safe_rd32()`, so a page outside the mapping is counted, not
 fatal. The walk is bounded at 512 pages, never arms a DMA, never writes a
 register, and never allocates.
 
+## Measured on hardware (r774, `fuxiwlance=1`)
+
+Boot r774 ran the survey once, after `W16 MODE reply variant 3 txn 28`, with no
+allocation and no ring write:
+
+```text
+FUXI WLAN: W18 CE/HTC continue 1 (0 no survey, 1 read-only CE survey) valid 1
+FUXI WLAN: W15 wlan mode normal ok; continue into CE/HTC
+FUXI WLAN: W18 CE page +000000 word 0x100
+FUXI WLAN: W18 CE page +0x8000 word 0x124c9
+FUXI WLAN: W18 CE page +0x9000 word 0x12132d
+FUXI WLAN: W18 CE page +0xb000 word 0x2e51d
+FUXI WLAN: W18 CE page +0x88000 word 0x124c9
+FUXI WLAN: W18 CE page +0x89000 word 0x12132d
+FUXI WLAN: W18 CE page +0x8b000 word 0x2e51d
+FUXI WLAN: W18 CE page +0x108000 word 0x124c9
+FUXI WLAN: W18 CE page +0x109000 word 0x12132d
+FUXI WLAN: W18 CE page +0x10b000 word 0x2e51d
+FUXI WLAN: W18 CE page +0x188000 word 0x124c9
+FUXI WLAN: W18 CE page +0x189000 word 0x12132d
+FUXI WLAN: W18 CE page +0x18b000 word 0x2e51d
+FUXI WLAN: W18 CE survey pages 512 live 13 blank 499 more 0 faults 0
+```
+
+Measured facts: the whole 2 MiB window reads without a fault, 13 pages are
+non-blank, and the live pages form one page at `+0x0` plus four identical
+blocks at `+0x8000 + k*0x80000` (k = 0..3), each live at `+0`, `+0x1000` and
+`+0x3000` with the same three words. The W15 lane then finished normally
+(`W15 complete; keep requested...`) and userland carried on.
+
+Inference, not fact: four identically-shaped blocks spaced `0x80000` are
+consistent with four per-copy-engine register windows, and the repeated words
+look like per-window counters or pointers. This is a hypothesis from one
+sample; it does not yet name a ring base, host index or tail pointer, and no
+write has been attempted.
+
 Output semantics:
 
 - `live` counts pages whose first word is neither `0` nor `~0`. The first word
