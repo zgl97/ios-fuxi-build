@@ -5657,6 +5657,29 @@ wl18_ce_window(void)
 /* fuxiwlance=12 dumps the most recent transfer events after the observation
  * window: a TRE per line plus the first four words behind its pointer, so a
  * zero-length notification can be told apart from one that carries data. */
+/* fuxiwlance=11..13 need to turn an IOVA the firmware reported back into a host
+ * pointer; look it up in whichever known allocation covers the range. */
+static void *
+wl18_iova_va(uint64_t iova, uint64_t bytes)
+{
+	struct wl_dma *const dmas[] = { &wl_contexts, &wl_tables, &wl_vectors,
+	    &wl_rxvectors, &wl_rddm, &wl_ipcr, &wl_amss, &wl_image, &wl_msi_sink };
+
+	if (bytes == 0) { return NULL; }
+	for (unsigned d = 0; d < sizeof(dmas) / sizeof(dmas[0]); d++) {
+		if (dmas[d]->va && iova >= dmas[d]->iova &&
+		    iova + bytes <= dmas[d]->iova + dmas[d]->size) {
+			return (void *)(dmas[d]->va + (iova - dmas[d]->iova));
+		}
+	}
+	for (unsigned d = 0; d < WL_TARGET_MAX; d++) {
+		if (wl_target[d].va && iova >= wl_target[d].iova &&
+		    iova + bytes <= wl_target[d].iova + wl_target[d].size) {
+			return (void *)(wl_target[d].va + (iova - wl_target[d].iova));
+		}
+	}
+	return NULL;
+}
 static int
 wl18_events_dump(void)
 {
@@ -5678,31 +5701,21 @@ wl18_events_dump(void)
 		printf("FUXI WLAN: W18 ev %u ch %u type %#x cc %u bytes %u ptr %#llx d1 %#llx\n",
 		    i, ch, type, cc, bytes, ev.ptr, ev.d1);
 		if (bytes) {
-			struct wl_dma *const dmas[] = { &wl_contexts, &wl_tables, &wl_vectors,
-			    &wl_rxvectors, &wl_rddm, &wl_ipcr, &wl_amss, &wl_image,
-			    &wl_msi_sink };
-			struct wl_dma *owner = NULL;
+			uint32_t *pay = wl18_iova_va(ev.ptr, bytes);
 
-			for (unsigned d = 0; d < sizeof(dmas) / sizeof(dmas[0]); d++) {
-				if (dmas[d]->va && ev.ptr >= dmas[d]->iova &&
-				    ev.ptr + bytes <= dmas[d]->iova + dmas[d]->size) {
-					owner = dmas[d];
-					break;
-				}
-			}
-			for (unsigned d = 0; !owner && d < WL_TARGET_MAX; d++) {
-				if (wl_target[d].va && ev.ptr >= wl_target[d].iova &&
-				    ev.ptr + bytes <= wl_target[d].iova + wl_target[d].size) {
-					owner = &wl_target[d];
-				}
-			}
-			if (!owner) {
+			if (!pay) {
 				printf("FUXI WLAN: W18 ev %u payload %#llx bytes %u unmapped\n",
 				    i, ev.ptr, bytes);
-			} else {
-				uint32_t *pay = (void *)(owner->va + (ev.ptr - owner->iova));
-				printf("FUXI WLAN: W18 ev %u payload %08x %08x %08x %08x %08x %08x\n",
-				    i, pay[0], pay[1], pay[2], pay[3], pay[4], pay[5]);
+				continue;
+			}
+			printf("FUXI WLAN: W18 ev %u element %08x %08x %08x %08x %08x %08x\n",
+			    i, pay[0], pay[1], pay[2], pay[3], pay[4], pay[5]);
+			uint64_t msg = pay[0], mlen = pay[2] & 0xffffu;
+			uint32_t *body = mlen ? wl18_iova_va(msg, mlen < 32 ? mlen : 32) : NULL;
+			if (body) {
+				printf("FUXI WLAN: W18 ev %u message len %llu head %08x %08x %08x %08x %08x %08x %08x %08x\n",
+				    i, mlen, body[0], body[1], body[2], body[3], body[4],
+				    body[5], body[6], body[7]);
 			}
 		}
 	}
