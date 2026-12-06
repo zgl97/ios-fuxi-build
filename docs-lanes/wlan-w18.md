@@ -169,3 +169,49 @@ the `+0x8000/+0x9000/+0xb000` pages are byte-identical across windows once past
 the first window. So the 0x80000 period is real, and none of these words looks
 like a ring base — which is why the next probe hunts pointers instead of reading
 fixed offsets.
+## Where the CE registers actually are: `fuxiwlance=6`
+
+The pointer hunt settled it: BAR0's static part carries no CE registers, because
+they are not in the static part at all. `wifi7/hal_wcn7850.c` puts them at WCSS
+`umac_ce0_src_reg_base = 0x01b80000`, `umac_ce0_dest_reg_base = 0x01b81000`,
+`umac_ce1_src_reg_base = 0x01b82000`, `umac_ce1_dest_reg_base = 0x01b83000`, and
+`ath12k_hal_srng_create_config_wcn7850()` starts a ring at
+`HAL_SEQ_WCSS_UMAC_CE0_SRC_REG(hal) + HAL_CE_DST_RING_BASE_LSB` (0x0) with the
+host pointers at `HAL_CE_DST_RING_HP` (0x400). That matches the shadow list this
+driver already sends: CE0 source HP is `0x01b80400`.
+
+Host side, those WCSS addresses are reached through the register window
+(`WINDOW_SHIFT` 19, mask 0x3f, start 0x80000, enable bit 30 at 0x310c), so CE0
+source is window 0x37 and every CE pair lives inside one 512 KiB page.
+
+`fuxiwlance=6` therefore reads, for CE0..CE4, the source R0 head (0x0/0x40), the
+source R2 host pointers (0x400), the destination R0 head (0x1000), the
+destination status base (0x1058) and the destination R2 pointers (0x1400), each
+as sixteen words:
+
+```text
+FUXI WLAN: W18 ce <n> +<row offset> <16 words>
+FUXI WLAN: W18 win base 0x1b80000 window 0x37 lines <N> more <N-128> faults <F>
+```
+
+Reads go through `wl_soc_read`, which saves and restores 0x310c and contains
+faults, so the probe leaves no window selected and refuses nothing else.
+## The measured CE0 block: `fuxiwlance=7`
+
+Walking the whole source block and the destination head through the window gives
+six implemented rows in each (`lines 6 dead 66 faults 0`), and everything else
+reads back the `deadc0de` marker. The source block at WCSS `0x01b80000`:
+
+```text
++0x000  00000000 00000000 00000000 00000000 00000080 deadc0de deadc0de 00000000
++0x020  00000000 deadc0de deadc0de deadc0de 00000000 00000000 00000000 00000000
++0x040  00000003 00000000 00000000 00000000 00000000 00000000 00000000 00000001
++0x060  0000ffff deadc0de deadc0de deadc0de deadc0de deadc0de deadc0de deadc0de
++0x400  00000000 00000000 deadc0de deadc0de deadc0de deadc0de deadc0de deadc0de
+```
+
+The destination block mirrors it and adds `0xb0 = 0x00000080`,
+`0xb4 = 0x00000001` — `0xb0` is upstream's `HAL_CE_DST_RING_CTRL` and `0x58` its
+`HAL_CE_DST_STATUS_RING_BASE_LSB`, both present and zero, while `0x400`/`0x408`
+are the R2 host pointers. So the block layout matches the upstream offsets, and
+`0x14 = 0x80` is the depth field holding 128.
