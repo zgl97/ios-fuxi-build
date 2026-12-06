@@ -215,3 +215,20 @@ The destination block mirrors it and adds `0xb0 = 0x00000080`,
 `HAL_CE_DST_STATUS_RING_BASE_LSB`, both present and zero, while `0x400`/`0x408`
 are the R2 host pointers. So the block layout matches the upstream offsets, and
 `0x14 = 0x80` is the depth field holding 128.
+## The write path works on hardware: `fuxiwlance=8`
+
+r780 is the first run that writes a CE register and proves it:
+
+```text
+FUXI WLAN: W18 wr original +0x000 0
+FUXI WLAN: M6l SOC write [0x1b80000] 0xdeadb000 ok window restore checked
+FUXI WLAN: W18 wr +0x000 0xdeadb000 -> 0xdeadb000 matched
+FUXI WLAN: M6l SOC write [0x1b80000] 0 ok window restore checked
+FUXI WLAN: W18 wr restore +0x000 0 restored
+FUXI WLAN: W18 wr base 0x1b80000 matched 1 restored 1 faults 0
+```
+
+So CE0's source `BASE_LSB` accepts a host write through the window, reads back
+exactly, and returns to zero afterwards. `BASE_MSB` (which carries the ring size)
+is never touched, so the ring stays size zero: nothing was allocated, no DMA was
+armed, no doorbell was rung, and `W15 complete` still closes the boot normally.
