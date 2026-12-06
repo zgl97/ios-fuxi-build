@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,6830 @@
+@@ -0,0 +1,6873 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -819,6 +819,8 @@
 +static unsigned wl18_wr;
 +/* fuxiwlance=9 programs a real CE0 source ring from a wired page and frees it. */
 +static unsigned wl18_ring;
++/* fuxiwlance=10 reads the host-pointer rows of the CE0 source/destination blocks. */
++static unsigned wl18_r2;
 +static unsigned wl_rails_variant;
 +/* fuxiwlanchunk=1 allocates at the firmware request sizes instead of
 + * declining >2 MiB chunks; upstream ath12k only declines after a failed
@@ -1217,7 +1219,7 @@
 +		variant = 0;
 +		bool ce = PE_parse_boot_argn("fuxiwlance", &variant, sizeof(variant));
 +		if (ce) {
-+			if (variant < 0 || variant > 9) { wl_variant_invalid = true; }
++			if (variant < 0 || variant > 10) { wl_variant_invalid = true; }
 +			else {
 +				wl18_ce = variant ? 1u : 0u;
 +				wl18_dump = variant == 2;
@@ -1227,8 +1229,9 @@
 +				wl18_blk = variant == 7;
 +				wl18_wr = variant == 8;
 +				wl18_ring = variant == 9;
++				wl18_r2 = variant == 10;
 +			}
-+			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring) valid %u\n",
++			printf("FUXI WLAN: W18 CE/HTC continue %d (0 no survey, 1 read-only survey, 2 survey plus sixteen-word dump, 3 full-page map, 5 pointer hunt, 6 CE window, 7 CE block, 8 CE write, 9 CE ring, 10 CE host pointers) valid %u\n",
 +			    variant, !wl_variant_invalid);
 +		}
 +	}
@@ -5677,6 +5680,46 @@
 +	return 0;
 +}
 +
++/* fuxiwlance=10 reads the host-pointer half of the CE0 source and destination
++ * blocks. The block scan stops at +0x400/+0x404, and the two words a source ring
++ * would use for its host pointers are maintained by hardware, so the remaining
++ * candidates are the four 64-byte rows from +0x400 to +0x4ff. */
++static int
++wl18_ce_r2(void)
++{
++	static const uint32_t blocks[2] = { 0x0u, WL18_CE_BLOCK };
++	static const uint32_t rows[4] = { 0x400u, 0x440u, 0x480u, 0x4c0u };
++	unsigned lines = 0, dead = 0, faults = fw_faults;
++
++	for (unsigned b = 0; b < 2; b++) {
++		for (unsigned r = 0; r < 4; r++) {
++			uint32_t word[16];
++			unsigned off = blocks[b] + rows[r];
++			bool bad = false;
++
++			for (unsigned i = 0; i < 16; i++) {
++				if (wl_soc_read(WL18_CE_WCSS_SRC + off + 4u * i, &word[i])) {
++					bad = true;
++					break;
++				}
++			}
++			if (bad) { continue; }
++			for (unsigned i = 0; i < 16; i++) {
++				if (word[i] == WL18_DEAD) { dead++; }
++			}
++			lines++;
++			printf("FUXI WLAN: W18 r2 %c +%#06x %08x %08x %08x %08x %08x %08x %08x %08x\n",
++			    b ? 'd' : 's', rows[r], word[0], word[1], word[2], word[3], word[4],
++			    word[5], word[6], word[7]);
++			printf("FUXI WLAN: W18 r2 %c +%#06x %08x %08x %08x %08x %08x %08x %08x %08x\n",
++			    b ? 'd' : 's', rows[r] + 0x20u, word[8], word[9], word[10], word[11],
++			    word[12], word[13], word[14], word[15]);
++		}
++	}
++	printf("FUXI WLAN: W18 r2 base %#x lines %u dead %u faults %u\n",
++	    WL18_CE_WCSS_SRC, lines, dead, fw_faults - faults);
++	return 0;
++}
 +/* fuxiwlance=9 programs a real source ring on CE0 from a wired page: the page
 + * address goes into BASE_LSB, its high bits into BASE_MSB, and host pointers
 + * are cleared. Everything is read back, then the originals are restored and the
@@ -5877,7 +5920,7 @@
 +	/* The stop is now a knob: survey answers where CE lives before any ring is
 +	 * programmed, so the next change writes registers it has actually named. */
 +	if (wl18_ce) {
-+		int error = wl18_ring ? wl18_ce_ring() : wl18_wr ? wl18_ce_write() : wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
++		int error = wl18_r2 ? wl18_ce_r2() : wl18_ring ? wl18_ce_ring() : wl18_wr ? wl18_ce_write() : wl18_blk ? wl18_ce_block() : wl18_win ? wl18_ce_window() :
 +		    (wl18_ptr ? wl18_ce_ptr() : (wl18_map ? wl18_ce_map() : wl18_ce_survey()));
 +		if (error) { return 1; }
 +	}
