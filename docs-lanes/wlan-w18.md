@@ -247,3 +247,14 @@ length, while `+0xc` and `+0x10` keep their own values (`+0x10` stays `0x80`,
 matching the depth word at `+0x14`). Those two are therefore not the writable
 host pointers on this block, and the probe restores all four words and frees the
 page afterwards.
+## The host-pointer rows are empty: `fuxiwlance=10`
+
+r784 read `+0x400`–`+0x4ff` for the CE0 source and destination blocks. Of the
+128 words, 122 read `deadc0de`; the only implemented ones are source
+`+0x400/+0x404` and destination `+0x400..+0x40c`, all zero.
+
+So the words a source ring would use for host index/tail are not in that half of
+the block either. Combined with r783 (`+0xc` and `+0x10` keep values the host
+cannot change), the CE0 register file has no writable host-pointer register that
+this measurement can find, which makes a "program the ring, ring the doorbell"
+step unattemptable on evidence rather than merely risky.
