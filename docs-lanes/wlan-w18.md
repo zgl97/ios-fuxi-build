@@ -232,3 +232,18 @@ So CE0's source `BASE_LSB` accepts a host write through the window, reads back
 exactly, and returns to zero afterwards. `BASE_MSB` (which carries the ring size)
 is never touched, so the ring stays size zero: nothing was allocated, no DMA was
 armed, no doorbell was rung, and `W15 complete` still closes the boot normally.
+## Programming an actual ring: `fuxiwlance=9`
+
+r781–r783 walk the CE0 source ring from "nothing" towards "programmed":
+
+| run | observation |
+| --- | --- |
+| r781 | a wired 16 KiB page is allocated (`pa 0x8e36fc000 iova 0xa28cc000`), the base low word takes the address, but writing zero to `+0x010` read back `0x80` and the probe returned failure, which sent the boot down its abort path |
+| r782 | the same word is now only reported (`+0x0010 wrote 0 read 0x80 kept`), the probe returns success, and `W15 complete` closes the boot again |
+| r783 | the high base word carries `0x00080400` (page address in bits 31:16, the 1024-byte ring length in bits 15:0) and reads back exactly |
+
+So on this hardware: `+0x0` and `+0x4` take host writes for the ring address and
+length, while `+0xc` and `+0x10` keep their own values (`+0x10` stays `0x80`,
+matching the depth word at `+0x14`). Those two are therefore not the writable
+host pointers on this block, and the probe restores all four words and frees the
+page afterwards.
