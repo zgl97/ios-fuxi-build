@@ -29,7 +29,7 @@
  	sweet_sample_start();
 --- a/bsd/dev/fuxi_wlan.c
 +++ b/bsd/dev/fuxi_wlan.c
-@@ -0,0 +1,7045 @@
+@@ -0,0 +1,7061 @@
 +/*
 + * FUXI WLAN (lane-wlan milestones 4/5/6): WCN7850 power-up, PCIe0 link, BAR0
 + * assignment and a read-only MHI/BHI register dump from XNU.
@@ -5785,6 +5785,18 @@
 +#define WL18_HTC_FLAG_NO_CREDIT 0x0008u
 +#define WL18_HTC_TRIES 60u
 +
++/* fuxiwlance=13 walks the control channel context as raw words at three
++ * points, so a field that is not the pointer we think it is shows up as a
++ * value that changes at the wrong moment. */
++static void
++wl18_ctx_words(const char *label, unsigned ch)
++{
++	uint32_t *w = (void *)(wl_contexts.va + ch * sizeof(struct wl_context));
++
++	printf("FUXI WLAN: W18 ctx %s ch %u %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
++	    label, ch, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10]);
++}
++
 +static int
 +wl18_htc_connect(void)
 +{
@@ -5796,8 +5808,11 @@
 +	    WL18_HTC_SVC_CTRL, req[0], req[1]);
 +	uint64_t rp_before = wl_channel(20)->rp;
 +
++	wl18_ctx_words("before", 20);
++
 +	if (wl_ipcr_send((const uint8_t *)req, sizeof(req))) { return 1; }
 +	printf("FUXI WLAN: W18 htc connect sent on ch 20\n");
++	wl18_ctx_words("sent", 20);
 +
 +	for (unsigned t = 0; t < WL18_HTC_TRIES; t++) {
 +		struct wl_tre *ring = wl_ipcr_ring(WL_IPCR_RXR);
@@ -5821,6 +5836,7 @@
 +	/* A silent firmware is two different failures: if its read pointer moved
 +	 * it took the TRE and answered nothing (protocol), if it did not the
 +	 * doorbell never reached it (transport). Print which one this is. */
++	wl18_ctx_words("after", 20);
 +	printf("FUXI WLAN: W18 htc rp %#llx -> %#llx wp %#llx took %u\n",
 +	    rp_before, wl_channel(20)->rp, wl_channel(20)->wp,
 +	    rp_before != wl_channel(20)->rp);
